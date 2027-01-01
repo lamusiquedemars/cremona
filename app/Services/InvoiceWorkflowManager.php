@@ -78,7 +78,7 @@ class InvoiceWorkflowManager
             $issuedOn = $invoice->issued_on ?? today();
             $dueOn = $invoice->due_on ?? ($settings->default_due_days ? $issuedOn->addDays($settings->default_due_days) : null);
             $prefix = strtoupper(trim((string) $settings->reference_prefix)) ?: 'FAC';
-            $reference = $prefix.'-'.($issuedOn->format('Y')).'-'.str_pad((string) $number, 5, '0', STR_PAD_LEFT);
+            $reference = InvoicePresentation::reference($prefix, $issuedOn->format('Y'), $number, $invoice->organization);
 
             $this->refreshAmounts($invoice);
             $invoice->refresh();

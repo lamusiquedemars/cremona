@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Support\InvoicePresentation;
 use App\Tenancy\OrganizationContext;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -28,7 +29,9 @@ class InvoicePdfRenderer
         // lors des émissions en série.
         $options->set('defaultFont', 'Helvetica');
         $pdf = new Dompdf($options);
-        $pdf->loadHtml(view('invoices.pdf', ['invoice' => $invoice, 'issuer' => $invoice->issuer_snapshot, 'recipient' => $invoice->recipient_snapshot])->render(), 'UTF-8');
+        $isIvoIncidit = InvoicePresentation::isIvoIncidit($invoice->organization);
+        $logo = $isIvoIncidit ? 'data:image/png;base64,'.base64_encode(file_get_contents(resource_path('images/atelier-ivo-incidit-logo.png'))) : null;
+        $pdf->loadHtml(view('invoices.pdf', ['invoice' => $invoice, 'issuer' => $invoice->issuer_snapshot, 'recipient' => $invoice->recipient_snapshot, 'isIvoIncidit' => $isIvoIncidit, 'logo' => $logo])->render(), 'UTF-8');
         $pdf->setPaper('A4');
         $pdf->render();
 

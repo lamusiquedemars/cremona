@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Models\Organization;
 use App\Models\Person;
 use App\Support\InvoicePresentation;
 use PHPUnit\Framework\TestCase;
@@ -44,5 +45,18 @@ class InvoicePresentationTest extends TestCase
         self::assertSame('0,001', InvoicePresentation::quantity('0.001'));
         self::assertSame('1', InvoicePresentation::quantityInput('1.000'));
         self::assertSame('1.25', InvoicePresentation::quantityInput('1.250'));
+        self::assertSame('1', InvoicePresentation::quantityLabel('1.000', '1'));
+        self::assertSame('1 pièce', InvoicePresentation::quantityLabel('1.000', 'pièce'));
+        self::assertSame('1,25 m', InvoicePresentation::quantityLabel('1.250', 'm'));
+    }
+
+    public function test_invoice_number_width_only_changes_for_ivo_and_keeps_the_counter(): void
+    {
+        $ivo = new Organization(['slug' => 'atelier-ivo-incidit']);
+        $other = new Organization(['slug' => 'autre']);
+        self::assertSame('FAC-2027-002', InvoicePresentation::reference('FAC', '2027', 2, $ivo));
+        self::assertSame('FAC-2027-010', InvoicePresentation::reference('FAC', '2027', 10, $ivo));
+        self::assertSame('FAC-2027-1000', InvoicePresentation::reference('FAC', '2027', 1000, $ivo));
+        self::assertSame('FAC-2027-00002', InvoicePresentation::reference('FAC', '2027', 2, $other));
     }
 }
