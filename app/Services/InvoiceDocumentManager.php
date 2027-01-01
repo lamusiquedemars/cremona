@@ -10,6 +10,27 @@ use Throwable;
 
 class InvoiceDocumentManager
 {
+    public function downloadablePdf(Invoice $invoice): ?PrivateDocument
+    {
+        $document = $invoice->pdfPrivateDocument;
+        $seen = [];
+
+        while ($document !== null && ! isset($seen[$document->getKey()])) {
+            $seen[$document->getKey()] = true;
+            $next = $document->subsequentVersions()
+                ->where('organization_id', $invoice->organization_id)
+                ->where('detected_mime_type', 'application/pdf')
+                ->where('version_number', '>', $document->version_number)
+                ->orderByDesc('version_number')->orderByDesc('id')->first();
+            if ($next === null || isset($seen[$next->getKey()])) {
+                break;
+            }
+            $document = $next;
+        }
+
+        return $document;
+    }
+
     public function ensurePdf(Invoice $invoice): PrivateDocument
     {
         $invoice->loadMissing(['organization', 'pdfPrivateDocument']);

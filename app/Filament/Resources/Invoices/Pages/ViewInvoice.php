@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Models\InvoicePayment;
 use App\Services\InvoiceElectronicDocumentManager;
+use App\Services\InvoiceDocumentManager;
 use App\Services\InvoiceWorkflowManager;
 use App\Services\SuperPdpTransmissionManager;
 use Filament\Actions\Action;
@@ -79,7 +80,7 @@ class ViewInvoice extends ViewRecord
             Action::make('downloadPdf')
                 ->label('Télécharger le PDF')->icon(Heroicon::OutlinedArrowDownTray)
                 ->visible(fn (): bool => $this->record->pdfPrivateDocument !== null)
-                ->url(fn (): string => route('private-documents.download', $this->record->pdfPrivateDocument?->public_id))
+                ->url(fn (InvoiceDocumentManager $manager): string => route('private-documents.download', $manager->downloadablePdf($this->record)?->public_id))
                 ->openUrlInNewTab(),
             Action::make('submitToSuperPdp')
                 ->label('Transmettre à Super PDP')->icon(Heroicon::OutlinedPaperAirplane)->color('danger')
