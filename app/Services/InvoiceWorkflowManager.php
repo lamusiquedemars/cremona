@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\OrganizationInvoiceSettings;
 use App\Models\OrganizationLegalProfile;
 use App\Models\Person;
+use App\Support\InvoicePresentation;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -158,7 +159,7 @@ class InvoiceWorkflowManager
             ->where('type', 'email')->orderByDesc('is_primary')->value('value');
 
         return [
-            'name' => $recipient instanceof Company ? ($recipient->legal_name ?: $recipient->name) : $recipient->display_name,
+            'name' => $recipient instanceof Company ? ($recipient->legal_name ?: $recipient->name) : InvoicePresentation::personName($recipient),
             'registration_number' => $recipient instanceof Company ? $recipient->registration_number : null,
             'vat_number' => $recipient instanceof Company ? $recipient->vat_number : null,
             'email' => $email,

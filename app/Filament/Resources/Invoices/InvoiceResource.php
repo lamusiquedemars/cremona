@@ -9,9 +9,11 @@ use App\Filament\Resources\Invoices\Pages\EditInvoice;
 use App\Filament\Resources\Invoices\Pages\ListInvoices;
 use App\Filament\Resources\Invoices\Pages\ViewInvoice;
 use App\Models\Invoice;
+use App\Models\Person;
 use App\Models\OrganizationInvoiceSettings;
 use App\Models\Rental;
 use App\Models\WorkshopOrder;
+use App\Support\InvoicePresentation;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -65,7 +67,9 @@ class InvoiceResource extends Resource
                     Select::make('kind')->label('Type')->options(['invoice' => 'Facture', 'credit_note' => 'Avoir'])->default('invoice')->required()->live()->columnSpan(3),
                     Select::make('credit_note_for_invoice_id')->label('Facture d’origine')->relationship('creditNoteFor', 'reference', fn ($query) => $query->whereIn('status', [InvoiceStatus::Issued, InvoiceStatus::PartiallyPaid, InvoiceStatus::Paid, InvoiceStatus::Overdue]))
                         ->searchable()->preload()->visible(fn ($get): bool => $get('kind') === 'credit_note')->required(fn ($get): bool => $get('kind') === 'credit_note')->columnSpan(6),
-                    Select::make('person_id')->label('Client particulier')->relationship('person', 'display_name')->searchable()->preload()->live()->columnSpan(6),
+                    Select::make('person_id')->label('Client particulier')->relationship('person', 'display_name')
+                        ->getOptionLabelFromRecordUsing(fn (Person $record): string => InvoicePresentation::personName($record))
+                        ->searchable(['display_name', 'first_name', 'last_name'])->preload()->live()->columnSpan(6),
                     Select::make('company_id')->label('Client professionnel')->relationship('company', 'name')->searchable()->preload()->live()->columnSpan(6),
                     DatePicker::make('issued_on')->label('Date d’émission')->native(false)->columnSpan(3),
                     DatePicker::make('supply_on')->label('Date de livraison / prestation')->native(false)->columnSpan(3),
@@ -77,7 +81,8 @@ class InvoiceResource extends Resource
                     Textarea::make('introduction')->label('Introduction')->rows(2)->columnSpanFull(),
                     Repeater::make('lines')->relationship()->orderColumn('position')->label('Lignes')->schema([
                         Textarea::make('description')->label('Description')->required()->rows(2)->columnSpan(2),
-                        TextInput::make('quantity')->label('Qté')->numeric()->minValue(0.001)->default(1),
+                        TextInput::make('quantity')->label('Qté')->numeric()->minValue(0.001)->default(1)
+                            ->formatStateUsing(fn ($state) => $state === null || $state === '' ? $state : InvoicePresentation::quantityInput($state)),
                         TextInput::make('unit')->label('Unité')->placeholder('ex. pièce'),
                         TextInput::make('unit_amount')->label('Prix HT')->numeric()->prefix('€')->default(0),
                         TextInput::make('discount_amount')->label('Remise HT')->numeric()->prefix('€')->default(0),
@@ -103,10 +108,11 @@ class InvoiceResource extends Resource
             Section::make('Facture')->columnSpan(2)->schema([
                 TextEntry::make('reference')->label('Numéro')->placeholder('Brouillon'),
                 TextEntry::make('title')->label('Objet')->weight('semibold')->size('lg'),
-                TextEntry::make('recipient_snapshot.name')->label('Client')->placeholder('À renseigner'),
+                TextEntry::make('recipient_snapshot.name')->label('Client')->placeholder('À renseigner')
+                    ->state(fn (Invoice $record): ?string => InvoicePresentation::recipientName($record)),
                 TextEntry::make('issued_on')->label('Émise le')->date('d/m/Y')->placeholder('—'),
                 RepeatableEntry::make('lines')->label('Détail')->schema([
-                    TextEntry::make('description')->label('Description'), TextEntry::make('quantity')->label('Qté'), TextEntry::make('unit_amount')->label('HT')->money('EUR'), TextEntry::make('tax_rate')->label('TVA')->suffix(' %'), TextEntry::make('total_amount')->label('TTC')->money('EUR'),
+                    TextEntry::make('description')->label('Description'), TextEntry::make('quantity')->label('Qté')->formatStateUsing(fn ($state): string => InvoicePresentation::quantity($state)), TextEntry::make('unit_amount')->label('HT')->money('EUR'), TextEntry::make('tax_rate')->label('TVA')->suffix(' %'), TextEntry::make('total_amount')->label('TTC')->money('EUR'),
                 ])->columns(5)->columnSpanFull(),
             ]),
             Section::make('Totaux')->columnSpan(1)->schema([
