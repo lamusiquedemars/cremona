@@ -1,5 +1,8 @@
 # Consignes propres au dépôt Cremona
 
+- Pour l'hébergement et les déploiements, suivre la référence commune
+  `../maracuja-control/AGENTS.md` et la fiche Cremona de Maracuja Control.
+  `docs/deploiement-lws.md` est en quarantaine et ne doit pas être exécuté.
 - Appliquer les consignes globales de travail et de déploiement d’Ivo.
 - Dans chaque compte rendu intermédiaire et chaque livraison finale, inclure explicitement deux rubriques : **Avancement** et **Reste à faire**.
 - Le reste à faire doit distinguer les travaux produit prévus des blocages éventuels de la livraison en cours.
