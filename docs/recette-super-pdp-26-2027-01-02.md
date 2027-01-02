@@ -1,0 +1,24 @@
+# Recette Super PDP — ticket #26 — 2 janvier 2027
+
+La société interrogée par `GET /v1.beta/companies/me` a confirmé
+`env=sandbox`. Les identifiants et données de production n’ont pas été copiés.
+La spécification publique consultée est la version `1.45.0.beta`.
+
+- Deux factures entièrement fictives, B2B et B2C, ont été générées par le
+  service sandbox, validées au format CII, puis déposées dans cette sandbox.
+  Pour chacune, la lecture des événements a retourné `api:uploaded`. Aucun
+  identifiant de corrélation n’a été conservé pendant cette manipulation :
+  ce constat ne permet donc pas une vérification ultérieure par pièce.
+- L’aperçu des transactions demandé pour le 2 janvier était un XML bien
+  formé, servi avec `Content-Type: text/plain` ; l’aperçu des paiements a
+  répondu `204`, sans contenu. Ces aperçus portent sur une période et ne
+  prouvent pas qu’ils contiennent les factures fictives déposées.
+- Le client sandbox vérifie désormais l’environnement auprès de l’API avant
+  toute opération. Les tests simulés vérifient le blocage si l’environnement
+  est production ou inconnu. L’aperçu accepte le type observé uniquement si
+  son contenu est un XML bien formé sans déclaration DOCTYPE.
+
+Aucun accusé fiscal, réception par un destinataire ou rapprochement de bout
+en bout n’a été établi. La qualification des opérations, le contrôle des
+doublons et la conservation de preuves corrélées restent à recetter. Aucun
+envoi de facture réelle ni modification de production n’a été effectué.

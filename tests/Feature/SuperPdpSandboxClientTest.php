@@ -17,20 +17,93 @@ class SuperPdpSandboxClientTest extends TestCase
         config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
         Http::fake([
             'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'server-token'], 200),
+            'https://api.superpdp.test/v1.beta/companies/me' => Http::response(['id' => 123, 'env' => 'sandbox'], 200),
             'https://api.superpdp.test/v1.beta/oauth2_sessions/me' => Http::response([
-                'company_id' => 'sandbox-company',
                 'company_verification_status' => 'pending',
             ], 200),
         ]);
 
         $state = app(SuperPdpSandboxClient::class)->checkConnection();
 
-        $this->assertSame('sandbox-company', $state['company_id']);
+        $this->assertSame('123', $state['company_id']);
         $this->assertSame('pending', $state['verification_status']);
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.superpdp.test/oauth2/token'
             && $request['grant_type'] === 'client_credentials');
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.superpdp.test/v1.beta/oauth2_sessions/me'
             && $request->hasHeader('Authorization', 'Bearer server-token'));
+    }
+
+    public function test_sandbox_submission_is_blocked_if_the_provider_reports_a_production_company(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        config()->set('services.super_pdp.sandbox_client_id', 'fake-id');
+        config()->set('services.super_pdp.sandbox_client_secret', 'fake-secret');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token']),
+            'https://api.superpdp.test/v1.beta/companies/me' => Http::response(['id' => 1, 'env' => 'production']),
+        ]);
+
+        try {
+            app(SuperPdpSandboxClient::class)->validateAndSubmitTestInvoice();
+            $this->fail('A production company must never be used for sandbox submission.');
+        } catch (\LogicException $exception) {
+            $this->assertStringContainsString('pas confirmé comme sandbox', $exception->getMessage());
+        }
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/invoices') || str_contains($request->url(), '/validation_reports'));
+    }
+
+    public function test_sandbox_vat_change_is_blocked_when_the_environment_is_missing(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        config()->set('services.super_pdp.sandbox_client_id', 'fake-id');
+        config()->set('services.super_pdp.sandbox_client_secret', 'fake-secret');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token']),
+            'https://api.superpdp.test/v1.beta/companies/me' => Http::response(['id' => 1]),
+        ]);
+
+        try {
+            app(SuperPdpSandboxClient::class)->setMonthlyVatRegime();
+            $this->fail('A company without a confirmed sandbox environment must be blocked.');
+        } catch (\LogicException $exception) {
+            $this->assertStringContainsString('pas confirmé comme sandbox', $exception->getMessage());
+        }
+        Http::assertNotSent(fn (Request $request): bool => $request->method() === 'PATCH');
+    }
+
+    public function test_fictitious_invoice_submission_uses_only_a_verified_sandbox_in_the_simulated_client(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        config()->set('services.super_pdp.sandbox_client_id', 'fake-id');
+        config()->set('services.super_pdp.sandbox_client_secret', 'fake-secret');
+        Http::fake(function (Request $request) {
+            if ($request->url() === 'https://api.superpdp.test/oauth2/token') {
+                return Http::response(['access_token' => 'fake-token']);
+            }
+            if ($request->url() === 'https://api.superpdp.test/v1.beta/companies/me') {
+                return Http::response(['id' => 123, 'env' => 'sandbox']);
+            }
+            if (str_starts_with($request->url(), 'https://api.superpdp.test/v1.beta/invoices/generate_test_invoice?')) {
+                return Http::response('<Invoice>fake</Invoice>', 200, ['Content-Type' => 'application/xml']);
+            }
+            if ($request->url() === 'https://api.superpdp.test/v1.beta/validation_reports') {
+                return Http::response(['data' => [['is_valid' => true]]]);
+            }
+            if (str_starts_with($request->url(), 'https://api.superpdp.test/v1.beta/invoices?') && $request->method() === 'POST') {
+                return Http::response(['id' => 321]);
+            }
+
+            throw new \RuntimeException('Unexpected request in test');
+        });
+
+        $result = app(SuperPdpSandboxClient::class)->validateAndSubmitTestInvoice(true);
+
+        $this->assertSame(321, $result['id']);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && str_contains($request->url(), 'processing_rule=B2C') && $request->body() === '<Invoice>fake</Invoice>');
     }
 
     public function test_it_submits_a_cii_document_with_an_idempotency_identifier_and_reads_events(): void
@@ -164,6 +237,48 @@ class SuperPdpSandboxClientTest extends TestCase
 
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('format inattendu');
+        app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'transaction');
+    }
+
+    public function test_it_accepts_well_formed_xml_when_sandbox_returns_text_plain(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token']),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response('<report>fiction</report>', 200, ['Content-Type' => 'text/plain; charset=utf-8']),
+        ]);
+
+        $preview = app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'transaction');
+
+        $this->assertSame('available', $preview['status']);
+        $this->assertSame('text/plain', $preview['mime_type']);
+        $this->assertSame('<report>fiction</report>', $preview['content']);
+    }
+
+    public function test_it_rejects_plain_text_that_is_not_xml(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token']),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response('not XML', 200, ['Content-Type' => 'text/plain']),
+        ]);
+
+        $this->expectException(\LogicException::class);
+        app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'transaction');
+    }
+
+    public function test_it_rejects_a_preview_with_a_document_type_declaration(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token']),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response('<!DOCTYPE report><report/>', 200, ['Content-Type' => 'application/xml']),
+        ]);
+
+        $this->expectException(\LogicException::class);
         app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'transaction');
     }
 

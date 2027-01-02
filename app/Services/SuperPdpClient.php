@@ -9,6 +9,21 @@ use LogicException;
 
 class SuperPdpClient
 {
+    /** @return array<string, mixed> */
+    public function currentCompany(string $clientId, string $clientSecret): array
+    {
+        $company = $this->authenticated($clientId, $clientSecret)
+            ->acceptJson()
+            ->get($this->endpoint('/v1.beta/companies/me'))
+            ->throw()
+            ->json();
+        if (! is_array($company)) {
+            throw new LogicException('Super PDP n’a pas retourné une société exploitable.');
+        }
+
+        return $company;
+    }
+
     /** @return array{company_id: ?string, verification_status: string, checked_at: string} */
     public function checkConnection(string $clientId, string $clientSecret): array
     {
@@ -151,11 +166,28 @@ class SuperPdpClient
         }
 
         $mimeType = strtolower(trim(explode(';', (string) $response->header('Content-Type'))[0]));
-        if ($response->status() !== 200 || ! in_array($mimeType, ['application/xml', 'text/xml'], true) || trim($response->body()) === '') {
+        if ($response->status() !== 200 || ! in_array($mimeType, ['application/xml', 'text/xml', 'text/plain'], true)
+            || ! $this->isSafePreviewXml($response->body())) {
             throw new LogicException('Super PDP a retourné un aperçu dans un format inattendu ; aucun aperçu n’a été enregistré.');
         }
 
         return ['status' => 'available', 'mime_type' => $mimeType, 'content' => $response->body()];
+    }
+
+    private function isSafePreviewXml(string $content): bool
+    {
+        if (trim($content) === '') {
+            return false;
+        }
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $document = new \DOMDocument;
+
+            return $document->loadXML($content, LIBXML_NONET) && $document->doctype === null;
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     /** @return array<string, mixed> */
