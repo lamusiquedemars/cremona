@@ -61,25 +61,31 @@ class SuperPdpTransmissionManager
             throw new LogicException('La facture n’a pas encore été remise à Super PDP.');
         }
         $credentials = $this->credentials($invoice);
-        $events = $this->allEvents($credentials['client_id'], $credentials['client_secret'], (string) $remoteId);
-        $codes = collect($events)->pluck('status_code')->filter()->values()->all();
-        $status = in_array('api:rejected', $codes, true) || in_array('fr:213', $codes, true) ? 'rejected'
-            : (in_array('fr:210', $codes, true) ? 'refused'
-                : (in_array('api:invalid', $codes, true) || in_array('fr:501', $codes, true) ? 'invalid'
-                    : (in_array('api:sent', $codes, true) || in_array('fr:201', $codes, true) ? 'sent' : 'submitted')));
-        $transmission->update([
-            'status' => $status,
-            'completed_at' => in_array($status, ['sent', 'rejected', 'refused', 'invalid'], true) ? now() : null,
-            'last_error' => match ($status) {
-                'rejected' => 'Super PDP a signalé un rejet. Consultez le journal des événements.',
-                'refused' => 'Le destinataire a refusé la facture. Consultez le journal des événements.',
-                'invalid' => 'Super PDP a signalé un document invalide ou inadmissible. Consultez le journal des événements.',
-                default => null,
-            },
-            'metadata' => array_merge($transmission->metadata ?? [], ['message' => $status === 'rejected' ? 'Facture rejetée par le réseau de facturation.' : 'Statuts Super PDP synchronisés.', 'events' => $events]),
-        ]);
+        $events = app(SuperPdpInvoiceEventReader::class)->read($credentials['client_id'], $credentials['client_secret'], (string) $remoteId);
 
-        return $transmission->fresh();
+        return DB::transaction(function () use ($transmission, $remoteId, $events): InvoiceTransmission {
+            $current = InvoiceTransmission::query()->whereKey($transmission->getKey())->lockForUpdate()->firstOrFail();
+            $metadata = $current->metadata ?? [];
+            if ((string) data_get($metadata, 'super_pdp_invoice_id') !== (string) $remoteId
+                || ! in_array($current->status, ['submitted', 'sent', 'rejected', 'refused', 'invalid'], true)) {
+                throw new LogicException('La transmission a changé pendant la synchronisation ; vérifiez avant de poursuivre.');
+            }
+            $events = app(ElectronicReportingEventHistory::class)->merge(data_get($metadata, 'events', []), $events);
+            $status = app(SuperPdpInvoiceStatus::class)->resolve($events, $current->status);
+            $current->update([
+                'status' => $status,
+                'completed_at' => in_array($status, ['sent', 'rejected', 'refused', 'invalid'], true) ? ($current->completed_at ?? now()) : null,
+                'last_error' => match ($status) {
+                    'rejected' => 'Super PDP a signalé un rejet. Consultez le journal des événements.',
+                    'refused' => 'Le destinataire a refusé la facture. Consultez le journal des événements.',
+                    'invalid' => 'Super PDP a signalé un document invalide ou inadmissible. Consultez le journal des événements.',
+                    default => null,
+                },
+                'metadata' => array_merge($metadata, ['message' => $status === 'rejected' ? 'Facture rejetée par le réseau de facturation.' : 'Statuts Super PDP synchronisés.', 'events' => $events]),
+            ]);
+
+            return $current->fresh();
+        }, 3);
     }
 
     public function reconcileUnknownSubmission(Invoice $invoice): InvoiceTransmission
@@ -90,64 +96,28 @@ class SuperPdpTransmissionManager
         }
 
         $credentials = $this->credentials($invoice);
-        $remote = $this->findOutgoingInvoice($credentials['client_id'], $credentials['client_secret'], $transmission->external_id);
+        $remote = app(SuperPdpOutgoingInvoiceFinder::class)->find($credentials['client_id'], $credentials['client_secret'], $transmission->external_id);
         if ($remote === null || ! is_numeric(data_get($remote, 'id'))) {
             throw new LogicException('Aucune facture correspondante n’a été trouvée dans Super PDP. Ne retransmettez pas sans vérification manuelle.');
         }
 
-        $transmission->update([
-            'status' => 'submitted',
-            'submitted_at' => $transmission->submitted_at ?? now(),
-            'last_error' => null,
-            'metadata' => array_merge($transmission->metadata ?? [], [
-                'message' => 'Transmission réconciliée à partir de Super PDP. Actualisez les statuts de traitement.',
-                'super_pdp_invoice_id' => data_get($remote, 'id'),
-            ]),
-        ]);
-
-        return $transmission->fresh();
-    }
-
-    /** @return array<int, array<string, mixed>> */
-    private function allEvents(string $clientId, string $clientSecret, string $invoiceId): array
-    {
-        $events = [];
-        $cursor = null;
-
-        do {
-            $previousCursor = $cursor;
-            $page = app(SuperPdpClient::class)->invoiceEvents($clientId, $clientSecret, $invoiceId, $cursor);
-            $data = collect(data_get($page, 'data', []))->filter(fn ($event): bool => is_array($event))->values();
-            foreach ($data as $event) {
-                $events[(string) data_get($event, 'id', count($events))] = $event;
+        return DB::transaction(function () use ($transmission, $remote): InvoiceTransmission {
+            $current = InvoiceTransmission::query()->whereKey($transmission->getKey())->lockForUpdate()->firstOrFail();
+            if ($current->status !== 'submission_unknown' || $current->external_id !== $transmission->external_id) {
+                throw new LogicException('La transmission a changé pendant la recherche ; vérifiez son état avant de poursuivre.');
             }
-            $lastId = $data->pluck('id')->filter(fn ($id): bool => is_numeric($id))->last();
-            $cursor = is_numeric($lastId) ? (int) $lastId : null;
-        } while (data_get($page, 'has_after') === true && $cursor !== null && $cursor !== $previousCursor);
+            $current->update([
+                'status' => 'submitted',
+                'submitted_at' => $current->submitted_at ?? now(),
+                'last_error' => null,
+                'metadata' => array_merge($current->metadata ?? [], [
+                    'message' => 'Transmission réconciliée à partir de Super PDP. Actualisez les statuts de traitement.',
+                    'super_pdp_invoice_id' => data_get($remote, 'id'),
+                ]),
+            ]);
 
-        return array_values($events);
-    }
-
-    /** @return array<string, mixed>|null */
-    private function findOutgoingInvoice(string $clientId, string $clientSecret, string $externalId): ?array
-    {
-        $cursor = null;
-
-        for ($pageNumber = 0; $pageNumber < 10; $pageNumber++) {
-            $page = app(SuperPdpClient::class)->outgoingInvoices($clientId, $clientSecret, $cursor);
-            $invoices = collect(data_get($page, 'data', []))->filter(fn ($invoice): bool => is_array($invoice))->values();
-            $match = $invoices->first(fn (array $remote): bool => data_get($remote, 'external_id') === $externalId);
-            if ($match !== null) {
-                return $match;
-            }
-            $lastId = $invoices->pluck('id')->filter(fn ($id): bool => is_numeric($id))->last();
-            $cursor = is_numeric($lastId) ? (int) $lastId : null;
-            if (data_get($page, 'has_more') !== true || $cursor === null) {
-                break;
-            }
-        }
-
-        return null;
+            return $current->fresh();
+        }, 3);
     }
 
     /** @return array{client_id: string, client_secret: string} */

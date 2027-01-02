@@ -78,7 +78,8 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             $report = app(ElectronicReportingManager::class)->queuePayment($payment);
 
             $this->assertSame('needs_completion', $report->status);
-            $this->assertSame(123, $report->payload['payment_draft']['invoice_event_id']);
+            $this->assertSame([], $report->payload['payment_draft']['subtotals']);
+            $this->assertArrayNotHasKey('invoice_event_id', $report->payload['payment_draft']);
             $this->assertStringContainsString('qualification fiscale', $report->payload['missing_requirements'][0]);
             $this->assertNull($report->submitted_at);
 

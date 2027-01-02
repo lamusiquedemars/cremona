@@ -46,7 +46,7 @@ class ElectronicReportResource extends Resource
             Section::make('Opération préparée')->columnSpan(2)->columns(2)->schema([
                 TextEntry::make('invoice.reference')->label('Facture')->placeholder('—'),
                 TextEntry::make('kind')->label('Nature')->formatStateUsing(fn (string $state): string => $state === 'payment' ? 'Encaissement' : 'Transaction'),
-                TextEntry::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C à confirmer' : 'B2B international à confirmer'),
+                TextEntry::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => self::scopeLabel($state)),
                 TextEntry::make('occurred_on')->label('Date')->date('d/m/Y'),
                 TextEntry::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
                 TextEntry::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
@@ -59,6 +59,8 @@ class ElectronicReportResource extends Resource
                 TextEntry::make('payload.submission_strategy')->label('Mode de transmission')->formatStateUsing(fn (?string $state): string => match ($state) {
                     'automatic_from_super_pdp_invoice' => 'Alimentation depuis la facture : à confirmer avec Super PDP',
                     'requires_super_pdp_invoice_event' => 'Stratégie de paiement à déterminer selon l’opération',
+                    'payment_strategy_unconfirmed' => 'Stratégie de paiement à déterminer selon l’opération',
+                    'manual_b2bfr_after_contract_review' => 'Paiement B2B France à qualifier',
                     'manual_b2bint_after_contract_review' => 'Manuel après revue du contrat',
                     default => 'À qualifier',
                 }),
@@ -103,7 +105,7 @@ class ElectronicReportResource extends Resource
         return $table->defaultSort('occurred_on', 'desc')->columns([
             TextColumn::make('invoice.reference')->label('Facture')->searchable()->sortable()->placeholder('—'),
             TextColumn::make('kind')->label('Nature')->formatStateUsing(fn (string $state): string => $state === 'payment' ? 'Encaissement' : 'Transaction'),
-            TextColumn::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C à confirmer' : 'B2B international à confirmer'),
+            TextColumn::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => self::scopeLabel($state)),
             TextColumn::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
             TextColumn::make('occurred_on')->label('Date')->date('d/m/Y')->sortable(),
             TextColumn::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
@@ -111,9 +113,19 @@ class ElectronicReportResource extends Resource
             }),
         ])->filters([
             SelectFilter::make('status')->options(['pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu enregistré', 'submitted' => 'Transmise', 'acknowledged' => 'Accusée', 'rejected' => 'Rejetée']),
-            SelectFilter::make('scope')->options(['b2c' => 'B2C', 'b2b_international' => 'B2B international']),
+            SelectFilter::make('scope')->options(['b2c' => 'B2C', 'b2b_france' => 'B2B France', 'b2b_international' => 'B2B international']),
         ])->recordActions([ViewAction::make()])
             ->recordUrl(fn (ElectronicReport $record): string => self::getUrl('view', ['record' => $record]));
+    }
+
+    private static function scopeLabel(string $scope): string
+    {
+        return match ($scope) {
+            'b2c' => 'B2C à confirmer',
+            'b2b_france' => 'B2B France à confirmer',
+            'b2b_international' => 'B2B international à confirmer',
+            default => 'Périmètre à déterminer',
+        };
     }
 
     public static function getPages(): array

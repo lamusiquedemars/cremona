@@ -1,0 +1,46 @@
+# Matrice de conformité et de recette Super PDP — ticket #26
+
+État documentaire au 2 janvier 2027 ; référence de code : branche
+`work/ticket-26-super-pdp`, issue de `999ea527`. Les responsabilités proposées
+ci-dessous ne désignent pas des personnes mandatées. Aucun résultat de test
+local ne constitue une approbation réglementaire ou fournisseur.
+
+Sources : [DGFiP : présentation et calendrier](https://www.impots.gouv.fr/professionnel/je-decouvre-la-facturation-electronique),
+[BOFiP : données de paiement](https://bofip.impots.gouv.fr/bofip/13901-PGP.html/identifiant%3DBOI-TVA-DECLA-20-30-60-20260930),
+[spécification Super PDP 1.45.0.beta](https://api.superpdp.tech/openapi/superpdp.json),
+[Peppol EN 16931 BR-CO-16](https://docs.peppol.eu/poac/eu/pint-eu/trn-invoice/rule/PINT-EN16931-aligned-rules/).
+Le contrat Super PDP lu est une spécification publique ; la recette de la
+configuration effective et les engagements contractuels restent à vérifier.
+
+| Exigence / source | Implémentation existante | Test ou preuve disponible | Écart / prochaine vérification | Responsable proposé |
+| --- | --- | --- | --- | --- |
+| Réception des factures assujettis / DGFiP | Synchronisation des factures et originaux privés | Code présent ; aucune nouvelle recette sandbox dans ce lot | Contrôler formats, reprise après téléchargement échoué, mises à jour et isolation ; le curseur courant doit être audité pour les échecs intermédiaires | Intégration, fournisseur |
+| B2B France, facture / DGFiP | Génération CII et transmission Super PDP avec validation et suivi | Garde-fous et code présents ; pas de recette de bout en bout ici | Vérifier statut fiscal, identité et SIREN, rattachement PA, rejet et accusés ; classification actuelle provisoire | Produit, intégration |
+| B2B France, paiement / BOFiP | Les nouveaux règlements préparent un brouillon local « à compléter » | Tests de classification sans base ; aucune émission | Déterminer si la TVA est exigible à l'encaissement, les exceptions et le flux adapté ; aucun envoi automatique | Fiscaliste, fournisseur, intégration |
+| B2C bien ordinaire / DGFiP et BOFiP | Brouillon transaction et paiement non transmis ; qualification déclarative | Code et tests de garde-fous | La vente d'un bien payé ne suffit pas à justifier un e-reporting de paiement ; déterminer l'obligation de transaction et les exceptions | Fiscaliste, produit |
+| B2C service / BOFiP | Brouillons et saisie déclarative de l'exigibilité | Tests unitaires locaux ; pas de déclaration sandbox | Vérifier option pour les débits, franchise, autoliquidation, dates, TVA et encaissements partiels | Fiscaliste, fournisseur |
+| International / DGFiP et OpenAPI | Brouillon non transmissible et contrôles élémentaires d'identifiant | Tests unitaires avec données fictives | Vérifier territoire, statut, schémas complets, traitement en devise et livraison de données/retours | Fiscaliste, intégration |
+| Nature mixte et TVA multiples / OpenAPI sous-totaux | Saisie déclarative « mixte » ; brouillon de paiement sans ventilation inventée | Tests unitaires : aucun taux moyen n'est proposé | Définir la ventilation justifiée par taux, traitement des arrondis et justificatifs ; ne pas soumettre le brouillon | Fiscaliste, fournisseur |
+| Acomptes et remboursements / BOFiP, OpenAPI `fr:212` | Avoir lié à une facture dans le modèle | Référence d'origine vérifiée par test unitaire | Qualifier les types d'acompte, TVA sur biens et services, remboursement négatif et dates ; recette dédiée avec #6 | Fiscaliste, fournisseur |
+| Avoirs et rectifications / EN 16931 | Référence de facture d'origine dans le CII | Test unitaire de référence | Vérifier liens, montants, formats, règles d'annulation et accusés en sandbox | Produit, intégration, fiscaliste |
+| Montants PDF/CII / #6, EN 16931 BR-CO-16 | `amount_due_for_payment` provient du solde courant ; PDF affiche le total TTC | Contrat lu : BT-115 = BT-112 - BT-113 + BT-114 ; BT-113 et BT-114 ne sont pas fournis dans le mapping actuel | Un paiement diminuant le solde avant génération peut rendre le mapping incohérent avec BR-CO-16. Confirmer le scénario et la correction sous #6, sans altérer des preuves émises | Intégration, fiscaliste |
+| Reprise après réponse incertaine / OpenAPI | Blocage `submission_unknown` et recherche d'identifiant externe utilisant `has_before` en ordre descendant | Tests sans base sur pagination, réponse incomplète et doublons ; deux pages HTTP simulées | Vérifier les garanties applicables aux factures, la limite de recherche et les reprises réelles ; la recherche incomplète reste bloquante | Intégration, fournisseur |
+| Statuts et accusés / OpenAPI | Lecture paginée des événements d'une facture, conservation des événements et retours de lots, aperçu XML | Tests unitaires et HTTP simulé ; aucun accusé réel | Tester concurrence et rattachement pièce/lot/accusé dans une sandbox ; l'historique des événements de facture entrante reste à auditer | Intégration |
+| Dédoublonnage e-reporting / OpenAPI | Aucune route de création de données e-reporting activée | La spécification décrit `external_id` pour les quatre catégories ; un doublon est omis de la réponse | Confirmer alimentation automatique depuis facture, rapprochement, recherche et risque de double flux avant toute implémentation d'envoi | Fournisseur, intégration |
+| Périodes et régime TVA / DGFiP, OpenAPI | Aperçu demandé par date, nature et rôle | Contrat lu : `200` XML ou `204` sans contenu ; tests HTTP simulés | Vérifier régime effectif, périodicité et périodes partielles ; l'aperçu n'est pas une preuve d'envoi | Fiscaliste, fournisseur |
+| Conservation et réversibilité / contrat à confirmer | Original reçu privé, historique d'aperçus et événements | Tests sans base sur fusion d'événements ; pas de recette complète | Tester intégrité, export exhaustif, restauration, durées et suppression autorisée ; clarifier les engagements fournisseur | Produit, fournisseur |
+| Cloisonnement organisations et droits / exigences produit | Contexte organisation, permissions du module et historique déclaratif | Tests existants écrits avec SQLite en mémoire ; non réexécutés sur ce poste dans ce lot | Recetter sur environnement de test autorisé, y compris secrets, originaux, événements et utilisateurs en lecture seule | Intégration |
+
+## Critères de passage à la recette
+
+1. Valider les règles par type d'opération et le contrat fournisseur, notamment
+   les cas mixtes, acomptes, franchises et débits.
+2. Identifier un compte **sandbox** et une méthode de test autorisés ; utiliser
+   uniquement des données fictives, sans copier de données ni de secrets de
+   production. La création d'une transaction ou d'un paiement est une action
+   de transmission programmée, pas un aperçu.
+3. Vérifier les formats, doublons, réponse perdue, concurrence, rejets,
+   corrections, archivage, isolement, rattachement et preuves anonymisées.
+4. Réconcilier la branche avec la référence d'intégration et traiter séparément
+   toute migration. Aucune compatibilité officielle n'est revendiquée avant les
+   vérifications exigées et les validations pertinentes.

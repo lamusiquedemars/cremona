@@ -94,11 +94,12 @@ le blocage : la validation de la règle et le parcours de décision restent à
 concevoir. Une nouvelle table est nécessaire ; sa migration n'a pas été
 exécutée en production et sa recette MariaDB reste à faire.
 
-Cette mesure ne change pas la sélection actuelle des opérations : notamment,
-le code ne prépare pas de ligne de paiement pour une facture classée B2B
-France. Il faut vérifier séparément les obligations de paiement et statuts pour
-ces factures, sans déduire qu'aucune donnée n'est due. Les lignes historiques
-ne sont ni modifiées ni automatiquement requalifiées.
+Le suivi prépare maintenant aussi un brouillon non transmissible pour les
+règlements de factures classées B2B France. La présence d'un brouillon ne
+signifie pas qu'un paiement est à déclarer. La ventilation par taux n'est plus
+estimée avec un taux moyen ; elle reste vide jusqu'à validation d'une règle de
+répartition adaptée. Les lignes historiques ne sont ni modifiées ni
+automatiquement requalifiées.
 
 La [DGFiP](https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/fiches_reforme/fiche-e-invoicing.pdf)
 indique notamment la catégorie de l'opération (biens, services ou mixte). Les
@@ -117,9 +118,9 @@ accessible publiquement indique la version **1.45.0.beta**, notes du 15 décembr
   il ne prouve ni déclaration, ni réception, ni rattachement d'une ligne locale.
 - Le schéma de création de paiement B2C demande une date et des sous-totaux ;
   `invoice_event_id` apparaît en lecture sur la réponse, et n'est pas un champ
-  obligatoire de création. Le brouillon local historique n'est donc pas un
-  contrat de soumission et l'absence de cet événement ne doit pas être présentée
-  comme une exigence universelle.
+  obligatoire de création. Le brouillon local ne sélectionne donc plus le dernier
+  événement de facture comme s'il s'agissait nécessairement du paiement ; il
+  n'est pas un contrat de soumission.
 - `external_id` permet la déduplication des quatre types de données d'e-reporting
   par entreprise ; un doublon n'est pas renvoyé dans la réponse de création. Cela
   ne dispense pas de confirmer le rapprochement et la reprise après réponse perdue.
@@ -135,6 +136,21 @@ accessible publiquement indique la version **1.45.0.beta**, notes du 15 décembr
 - Les données rejetées et les reprises possèdent un cycle spécifique documenté
   par la route d'envoi de période. Ne pas automatiser une suppression ni un
   nouvel envoi sans clarification et recette.
+
+La recherche des factures sortantes après résultat inconnu utilise désormais
+`has_before` pour la pagination descendante. Elle refuse de conclure si la
+pagination est incohérente, dépasse la limite de sécurité ou contient plusieurs
+factures portant le même identifiant externe. Les événements de facture sont
+lus intégralement, contrôlés puis fusionnés avec les preuves déjà conservées.
+Ces garde-fous ont des tests sans réseau ni base ; la concurrence réelle et les
+comportements du fournisseur restent à recetter.
+
+La formule BR-CO-16 impose une cohérence entre total TTC, montant déjà payé,
+arrondi et montant dû. Le mapping actuel ne fournit ni montant déjà payé ni
+arrondi, mais prend le solde courant comme montant dû. Si ce solde a diminué,
+le document préparé peut donc être incohérent. Le ticket #6 doit confirmer la
+chronologie et le traitement des acomptes avant correction, sans modifier une
+facture ou preuve déjà émise.
 
 ## Conservation des retours de lots
 

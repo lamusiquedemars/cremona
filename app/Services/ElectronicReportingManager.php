@@ -13,7 +13,7 @@ class ElectronicReportingManager
 {
     public function queueInvoice(Invoice $invoice): ?ElectronicReport
     {
-        $scope = $this->scope($invoice);
+        $scope = app(ElectronicReportingScope::class)->transaction($invoice);
         if ($scope === null) {
             return null;
         }
@@ -46,10 +46,7 @@ class ElectronicReportingManager
     public function queuePayment(InvoicePayment $payment): ?ElectronicReport
     {
         $invoice = $payment->invoice()->firstOrFail();
-        $scope = $this->scope($invoice);
-        if ($scope === null) {
-            return null;
-        }
+        $scope = app(ElectronicReportingScope::class)->payment($invoice);
 
         $draft = app(ElectronicReportingPaymentDraftFactory::class)->make($payment, $invoice);
         $missing = app(ElectronicReportingPaymentReview::class)->missingRequirements();
@@ -71,9 +68,11 @@ class ElectronicReportingManager
                     'recipient' => $invoice->recipient_snapshot,
                     'payment_draft' => $draft,
                     'missing_requirements' => $missing,
-                    'submission_strategy' => $scope === 'b2c'
-                        ? 'requires_super_pdp_invoice_event'
-                        : 'manual_b2bint_after_contract_review',
+                    'submission_strategy' => match ($scope) {
+                        'b2c' => 'payment_strategy_unconfirmed',
+                        'b2b_france' => 'manual_b2bfr_after_contract_review',
+                        default => 'manual_b2bint_after_contract_review',
+                    },
                 ],
                 'remote_id' => null,
                 'submitted_at' => null,
@@ -181,17 +180,6 @@ class ElectronicReportingManager
             'occurred_on' => $report->occurred_on?->toDateString(), 'amount' => $report->amount,
             'currency' => $report->currency, 'payload' => $payload,
         ];
-    }
-
-    private function scope(Invoice $invoice): ?string
-    {
-        if ($invoice->company_id === null) {
-            return 'b2c';
-        }
-
-        return strtoupper((string) data_get($invoice->recipient_snapshot, 'country_code')) === 'FR'
-            ? null
-            : 'b2b_international';
     }
 
     /** @return array<string, mixed> */

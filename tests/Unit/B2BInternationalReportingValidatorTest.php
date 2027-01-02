@@ -5,7 +5,6 @@ namespace Tests\Unit;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\InvoicePayment;
-use App\Models\InvoiceTransmission;
 use App\Services\B2BInternationalReportingDraftFactory;
 use App\Services\B2BInternationalReportingValidator;
 use App\Services\ElectronicReportingPaymentDraftFactory;
@@ -61,20 +60,19 @@ class B2BInternationalReportingValidatorTest extends TestCase
         $this->assertSame('S', $draft['lines'][0]['tax_category_code']);
     }
 
-    public function test_it_records_an_existing_super_pdp_invoice_event_in_a_payment_draft(): void
+    public function test_it_does_not_invent_tax_allocation_for_a_payment_draft(): void
     {
         $invoice = new Invoice;
         $invoice->forceFill(['reference' => 'FAC-2026-00001', 'total_amount' => 120, 'subtotal_amount' => 100, 'tax_amount' => 20, 'currency' => 'EUR']);
-        $invoice->setRelation('transmissions', new Collection([
-            new InvoiceTransmission(['provider' => 'super_pdp', 'metadata' => ['events' => [['id' => 123]]]]),
-        ]));
         $payment = new InvoicePayment;
         $payment->forceFill(['paid_on' => '2026-10-31', 'amount' => 60]);
 
         $draft = app(ElectronicReportingPaymentDraftFactory::class)->make($payment, $invoice);
 
-        $this->assertSame(123, $draft['invoice_event_id']);
-        $this->assertSame('60.00', $draft['subtotals'][0]['amount']);
+        $this->assertSame('60.00', $draft['payment_amount']);
+        $this->assertSame([], $draft['subtotals']);
+        $this->assertTrue($draft['draft_only']);
+        $this->assertArrayNotHasKey('invoice_event_id', $draft);
     }
 
     public function test_it_includes_the_original_reference_in_a_credit_note_payload(): void
