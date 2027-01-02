@@ -37,7 +37,17 @@ class ElectronicReportingBatchResource extends Resource
             TextColumn::make('role_code')->label('Rôle')->badge(),
             TextColumn::make('start_period')->label('Début')->date('d/m/Y')->placeholder('—'),
             TextColumn::make('end_period')->label('Fin')->date('d/m/Y')->placeholder('—'),
-            TextColumn::make('events')->label('Événements')->formatStateUsing(fn (?array $state): string => (string) count($state ?? [])),
+            TextColumn::make('events')->label('Retours conservés')
+                ->formatStateUsing(fn (?array $state): string => collect($state ?? [])
+                    ->map(fn (mixed $event): string => is_array($event)
+                        ? implode(' · ', array_filter([
+                            is_scalar($event['id'] ?? null) ? '#'.$event['id'] : null,
+                            is_scalar($event['status_code'] ?? null) ? (string) $event['status_code'] : 'Statut non précisé',
+                            is_scalar($event['created_at'] ?? null) ? (string) $event['created_at'] : null,
+                        ]))
+                        : 'Retour non reconnu')
+                    ->implode(' | ') ?: 'Aucun retour')
+                ->wrap(),
             TextColumn::make('synchronized_at')->label('Relevé le')->dateTime('d/m/Y H:i')->placeholder('—'),
         ]);
     }

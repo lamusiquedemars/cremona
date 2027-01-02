@@ -135,3 +135,18 @@ accessible publiquement indique la version **1.45.0.beta**, notes du 15 décembr
 - Les données rejetées et les reprises possèdent un cycle spécifique documenté
   par la route d'envoi de période. Ne pas automatiser une suppression ni un
   nouvel envoi sans clarification et recette.
+
+## Conservation des retours de lots
+
+La synchronisation conserve les événements déjà reçus, même si une réponse
+ultérieure ne les contient pas. Les retours identiques sont dédupliqués et deux
+versions distinctes d'un même événement restent conservées. Les lots ou
+événements incomplets et les incohérences de période ou de pagination arrêtent
+la synchronisation au lieu d'effacer une preuve ; les lots enregistrés avant
+l'erreur restent conservés. Une transaction et un verrou protègent la mise à
+jour de chaque lot existant.
+
+La logique de fusion est couverte par des tests unitaires avec données
+fictives. La synchronisation complète, les créations concurrentes et les
+verrouillages MariaDB restent à vérifier en recette : ces tests ne prouvent pas
+la réception d'un accusé de la plateforme ni de l'administration.
