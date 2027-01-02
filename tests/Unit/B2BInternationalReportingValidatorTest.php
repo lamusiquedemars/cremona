@@ -7,9 +7,9 @@ use App\Models\InvoiceLine;
 use App\Models\InvoicePayment;
 use App\Models\InvoiceTransmission;
 use App\Services\B2BInternationalReportingDraftFactory;
+use App\Services\B2BInternationalReportingValidator;
 use App\Services\ElectronicReportingPaymentDraftFactory;
 use App\Services\En16931InvoiceFactory;
-use App\Services\B2BInternationalReportingValidator;
 use Illuminate\Support\Collection;
 use Tests\TestCase;
 
@@ -61,7 +61,7 @@ class B2BInternationalReportingValidatorTest extends TestCase
         $this->assertSame('S', $draft['lines'][0]['tax_category_code']);
     }
 
-    public function test_it_requires_a_super_pdp_invoice_event_for_a_payment_draft(): void
+    public function test_it_records_an_existing_super_pdp_invoice_event_in_a_payment_draft(): void
     {
         $invoice = new Invoice;
         $invoice->forceFill(['reference' => 'FAC-2026-00001', 'total_amount' => 120, 'subtotal_amount' => 100, 'tax_amount' => 20, 'currency' => 'EUR']);

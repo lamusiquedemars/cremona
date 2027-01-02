@@ -123,20 +123,48 @@ class SuperPdpSandboxClientTest extends TestCase
 
     public function test_it_requests_an_e_reporting_preview_without_creating_a_declaration(): void
     {
+        Http::preventStrayRequests();
         config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
         Http::fake([
             'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'server-token'], 200),
-            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response(['data' => ['period' => '2026-10']], 200),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response('<report>fiction</report>', 200, ['Content-Type' => 'application/xml; charset=utf-8']),
         ]);
 
         $preview = app(SuperPdpClient::class)->ereportingPreview('client-id', 'client-secret', '2026-10-31', 'transaction');
 
-        $this->assertSame('2026-10', $preview['data']['period']);
+        $this->assertSame(['status' => 'available', 'mime_type' => 'application/xml', 'content' => '<report>fiction</report>'], $preview);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
             && str_starts_with($request->url(), 'https://api.superpdp.test/v1.beta/ereportings/preview?')
             && str_contains($request->url(), 'date=2026-10-31')
             && str_contains($request->url(), 'kind=transaction')
-            && str_contains($request->url(), 'role_code=SE'));
+            && str_contains($request->url(), 'role_code=SE')
+            && $request->hasHeader('Accept', 'application/xml'));
+    }
+
+    public function test_it_distinguishes_an_empty_preview_from_a_document(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token'], 200),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response('', 204),
+        ]);
+
+        $this->assertSame(['status' => 'empty', 'mime_type' => null, 'content' => null], app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'payment'));
+    }
+
+    public function test_it_refuses_an_unexpected_preview_format(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.super_pdp.api_url', 'https://api.superpdp.test');
+        Http::fake([
+            'https://api.superpdp.test/oauth2/token' => Http::response(['access_token' => 'fake-token'], 200),
+            'https://api.superpdp.test/v1.beta/ereportings/preview*' => Http::response(['unexpected' => true], 200, ['Content-Type' => 'application/json']),
+        ]);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('format inattendu');
+        app(SuperPdpClient::class)->ereportingPreview('fake', 'fake', '2027-01-02', 'transaction');
     }
 
     public function test_it_lists_seller_e_reporting_receipts_after_a_cursor(): void

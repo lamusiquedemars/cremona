@@ -52,9 +52,13 @@ class ViewElectronicReport extends ViewRecord
                 ->modalDescription('Consulte les données agrégées par Super PDP pour la période concernée. Cette action ne crée ni ne transmet de déclaration.')
                 ->action(function (ElectronicReportingManager $manager): void {
                     try {
-                        $manager->preview($this->record);
+                        $preview = $manager->preview($this->record);
                         $this->record->refresh();
-                        Notification::make()->title('Aperçu Super PDP enregistré')->success()->send();
+                        if (($preview['status'] ?? null) === 'empty') {
+                            Notification::make()->title('Aucune donnée à prévisualiser pour cette période')->warning()->send();
+                        } else {
+                            Notification::make()->title('Aperçu Super PDP enregistré')->success()->send();
+                        }
                     } catch (LogicException $exception) {
                         Notification::make()->title('Aperçu impossible')->body($exception->getMessage())->danger()->send();
                     } catch (Throwable) {

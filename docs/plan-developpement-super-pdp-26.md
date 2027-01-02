@@ -104,5 +104,34 @@ La [DGFiP](https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_profe
 indique notamment la catégorie de l'opération (biens, services ou mixte). Les
 extraits indexés de l'[OpenAPI Super PDP](https://www.superpdp.tech/openapi/)
 mentionnent des règles de paiement liées notamment aux factures de services et
-à l'option pour les débits ; la version complète et les exceptions restent à
-vérifier avec le fournisseur. Ces extraits ne constituent pas une recette.
+à l'option pour les débits. Ces indications ne constituent pas une recette.
+
+## Contrat fournisseur relu le 2 janvier 2027
+
+La [spécification OpenAPI complète](https://api.superpdp.tech/openapi/superpdp.json)
+accessible publiquement indique la version **1.45.0.beta**, notes du 15 décembre
+2026. C'est une lecture documentaire, sans connexion à un compte ni envoi :
+
+- `GET /v1.beta/ereportings/preview` renvoie un XML en `200` ou aucun contenu
+  en `204`, et non un objet JSON. L'aperçu porte sur une période et un rôle ;
+  il ne prouve ni déclaration, ni réception, ni rattachement d'une ligne locale.
+- Le schéma de création de paiement B2C demande une date et des sous-totaux ;
+  `invoice_event_id` apparaît en lecture sur la réponse, et n'est pas un champ
+  obligatoire de création. Le brouillon local historique n'est donc pas un
+  contrat de soumission et l'absence de cet événement ne doit pas être présentée
+  comme une exigence universelle.
+- `external_id` permet la déduplication des quatre types de données d'e-reporting
+  par entreprise ; un doublon n'est pas renvoyé dans la réponse de création. Cela
+  ne dispense pas de confirmer le rapprochement et la reprise après réponse perdue.
+- La plateforme décrit l'agrégation et la transmission programmée des données
+  créées selon le régime configuré. Créer une donnée n'est donc pas un simple
+  aperçu. Ne pas appeler les routes de création ou de transmission pour tester
+  des factures réelles. La correspondance avec les données issues d'une facture
+  et l'absence de double déclaration restent à vérifier en sandbox.
+- Pour `fr:212`, la documentation décrit notamment les factures d'acompte de
+  biens ou de services, même en cas d'option pour les débits, et les services
+  sans cette option. Le cas d'une vente ordinaire de bien ne permet pas de
+  généraliser à un acompte ; les exceptions et règles fiscales restent à valider.
+- Les données rejetées et les reprises possèdent un cycle spécifique documenté
+  par la route d'envoi de période. Ne pas automatiser une suppression ni un
+  nouvel envoi sans clarification et recette.

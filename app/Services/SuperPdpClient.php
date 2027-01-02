@@ -134,18 +134,28 @@ class SuperPdpClient
         ];
     }
 
-    /** @return array<string, mixed> */
+    /** @return array{status: 'available'|'empty', mime_type: ?string, content: ?string} */
     public function ereportingPreview(string $clientId, string $clientSecret, string $date, string $kind, string $roleCode = 'SE'): array
     {
-        return $this->authenticated($clientId, $clientSecret)
-            ->acceptJson()
+        $response = $this->authenticated($clientId, $clientSecret)
+            ->accept('application/xml')
             ->get($this->endpoint('/v1.beta/ereportings/preview'), [
                 'date' => $date,
                 'kind' => $kind,
                 'role_code' => $roleCode,
             ])
-            ->throw()
-            ->json() ?? [];
+            ->throw();
+
+        if ($response->status() === 204) {
+            return ['status' => 'empty', 'mime_type' => null, 'content' => null];
+        }
+
+        $mimeType = strtolower(trim(explode(';', (string) $response->header('Content-Type'))[0]));
+        if ($response->status() !== 200 || ! in_array($mimeType, ['application/xml', 'text/xml'], true) || trim($response->body()) === '') {
+            throw new LogicException('Super PDP a retourné un aperçu dans un format inattendu ; aucun aperçu n’a été enregistré.');
+        }
+
+        return ['status' => 'available', 'mime_type' => $mimeType, 'content' => $response->body()];
     }
 
     /** @return array<string, mixed> */

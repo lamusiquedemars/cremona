@@ -58,7 +58,7 @@ class ElectronicReportResource extends Resource
                 TextEntry::make('remote_id')->label('Identifiant Super PDP')->placeholder('Non transmis'),
                 TextEntry::make('payload.submission_strategy')->label('Mode de transmission')->formatStateUsing(fn (?string $state): string => match ($state) {
                     'automatic_from_super_pdp_invoice' => 'Alimentation depuis la facture : à confirmer avec Super PDP',
-                    'requires_super_pdp_invoice_event' => 'Événement de facture requis par le brouillon : à confirmer',
+                    'requires_super_pdp_invoice_event' => 'Stratégie de paiement à déterminer selon l’opération',
                     'manual_b2bint_after_contract_review' => 'Manuel après revue du contrat',
                     default => 'À qualifier',
                 }),

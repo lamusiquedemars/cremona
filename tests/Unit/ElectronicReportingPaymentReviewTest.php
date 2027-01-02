@@ -9,17 +9,16 @@ class ElectronicReportingPaymentReviewTest extends TestCase
 {
     public function test_a_platform_event_does_not_establish_that_a_payment_is_reportable(): void
     {
-        $missing = (new ElectronicReportingPaymentReview)->missingRequirements(123);
+        $missing = (new ElectronicReportingPaymentReview)->missingRequirements();
 
         $this->assertSame(['qualification fiscale de l’opération et de l’exigibilité du paiement'], $missing);
     }
 
-    public function test_a_missing_event_and_fiscal_qualification_are_separately_identified(): void
+    public function test_the_review_does_not_require_an_invoice_event_for_every_payment(): void
     {
-        $missing = (new ElectronicReportingPaymentReview)->missingRequirements(null);
+        $missing = (new ElectronicReportingPaymentReview)->missingRequirements();
 
-        $this->assertCount(2, $missing);
+        $this->assertCount(1, $missing);
         $this->assertStringContainsString('qualification fiscale', $missing[0]);
-        $this->assertStringContainsString('à confirmer', $missing[1]);
     }
 }

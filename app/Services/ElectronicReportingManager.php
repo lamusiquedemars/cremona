@@ -52,7 +52,7 @@ class ElectronicReportingManager
         }
 
         $draft = app(ElectronicReportingPaymentDraftFactory::class)->make($payment, $invoice);
-        $missing = app(ElectronicReportingPaymentReview::class)->missingRequirements($draft['invoice_event_id']);
+        $missing = app(ElectronicReportingPaymentReview::class)->missingRequirements();
 
         return $this->storeDraft(
             ['source_type' => InvoicePayment::class, 'source_id' => $payment->id, 'kind' => 'payment'],
