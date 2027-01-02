@@ -22,42 +22,26 @@ class IncomingSuperPdpInvoiceSynchronizer
     {
         return app(OrganizationContext::class)->run($organization, function () use ($organization): array {
             $credentials = $this->credentials($organization);
-            $cursor = IncomingInvoice::query()->where('provider', 'super_pdp')->max('remote_id');
             $result = ['created' => 0, 'updated' => 0, 'documents' => 0, 'events' => 0];
 
-            for ($pageNumber = 0; $pageNumber < 100; $pageNumber++) {
-                $page = app(SuperPdpClient::class)->incomingInvoices(
-                    $credentials['client_id'],
-                    $credentials['client_secret'],
-                    is_numeric($cursor) ? (int) $cursor : null,
-                );
-                $invoices = collect(data_get($page, 'data', []))
-                    ->filter(fn (mixed $invoice): bool => is_array($invoice) && is_numeric(data_get($invoice, 'id')))
-                    ->values();
-
-                foreach ($invoices as $remote) {
+            app(SuperPdpIncomingInvoiceReader::class)->each(
+                $credentials['client_id'],
+                $credentials['client_secret'],
+                function (array $remote) use ($credentials, &$result): void {
                     $stored = $this->storeInvoice($remote, $credentials);
                     $result[$stored['created'] ? 'created' : 'updated']++;
                     $result['documents'] += $stored['document'] ? 1 : 0;
                     $result['events'] += $stored['events'];
-                }
-
-                $lastId = $invoices->pluck('id')->filter(fn (mixed $id): bool => is_numeric($id))->last();
-                $nextCursor = is_numeric($lastId) ? (int) $lastId : null;
-                $hasNextPage = data_get($page, 'has_after') === true || data_get($page, 'has_more') === true;
-                if (! $hasNextPage || $nextCursor === null || $nextCursor === $cursor) {
-                    break;
-                }
-                $cursor = $nextCursor;
-            }
+                },
+            );
 
             return $result;
         });
     }
 
     /** @param array<string, mixed> $remote
-     *  @param array{client_id: string, client_secret: string} $credentials
-     *  @return array{created: bool, document: bool, events: int}
+     * @param  array{client_id: string, client_secret: string}  $credentials
+     * @return array{created: bool, document: bool, events: int}
      */
     private function storeInvoice(array $remote, array $credentials): array
     {
@@ -68,9 +52,8 @@ class IncomingSuperPdpInvoiceSynchronizer
             'reference' => $this->string($remote, ['en_invoice.number', 'number', 'reference']),
             'supplier_name' => $this->string($remote, ['en_invoice.seller.name', 'seller.name', 'supplier.name']),
             'issued_on' => $this->date($remote, ['en_invoice.issue_date', 'issue_date', 'issued_on']),
-            'status' => $this->string($remote, ['status', 'events.0.status_code']),
-            'payload' => $remote,
-            'synchronized_at' => now(),
+            'status' => $incoming->status ?? $this->string($remote, ['status', 'events.0.status_code']),
+            'payload' => $incoming->payload ?? $remote,
         ])->save();
 
         $documentStored = false;
@@ -127,41 +110,47 @@ class IncomingSuperPdpInvoiceSynchronizer
     /** @param array{client_id: string, client_secret: string} $credentials */
     private function synchronizeEvents(IncomingInvoice $incoming, array $credentials): int
     {
-        $cursor = null;
-        $stored = 0;
+        $events = app(SuperPdpInvoiceEventReader::class)->read(
+            $credentials['client_id'], $credentials['client_secret'], (string) $incoming->remote_id,
+        );
 
-        do {
-            $page = app(SuperPdpClient::class)->invoiceEvents($credentials['client_id'], $credentials['client_secret'], (string) $incoming->remote_id, $cursor);
-            $events = collect(data_get($page, 'data', []))
-                ->filter(fn (mixed $event): bool => is_array($event) && filled(data_get($event, 'id')))
-                ->values();
+        return DB::transaction(function () use ($incoming, $events): int {
+            IncomingInvoice::query()->lockForUpdate()->findOrFail($incoming->id);
+            $stored = 0;
             foreach ($events as $event) {
-                $remoteId = (string) data_get($event, 'id');
-                $record = IncomingInvoiceEvent::query()->firstOrNew(['incoming_invoice_id' => $incoming->id, 'remote_id' => $remoteId]);
-                $record->fill([
+                $remoteId = (string) $event['id'];
+                $record = IncomingInvoiceEvent::query()
+                    ->where('incoming_invoice_id', $incoming->id)->where('remote_id', $remoteId)
+                    ->lockForUpdate()->first();
+                if ($record !== null) {
+                    $merged = app(ElectronicReportingEventHistory::class)->merge([$record->payload], [$event]);
+                    if (count($merged) !== 1) {
+                        throw new LogicException('Un événement reçu Super PDP a changé ; sa version conservée n’a pas été écrasée.');
+                    }
+
+                    continue;
+                }
+                IncomingInvoiceEvent::query()->create([
+                    'incoming_invoice_id' => $incoming->id,
+                    'remote_id' => $remoteId,
                     'status_code' => $this->string($event, ['status_code']),
                     'status_text' => $this->string($event, ['status_text', 'status']),
                     'occurred_at' => $this->dateTime($event, ['created_at', 'occurred_at']),
                     'payload' => $event,
-                ])->save();
-                $stored += $record->wasRecentlyCreated ? 1 : 0;
+                ]);
+                $stored++;
             }
-            $lastId = $events->pluck('id')->filter(fn (mixed $id): bool => is_numeric($id))->last();
-            $nextCursor = is_numeric($lastId) ? (int) $lastId : null;
-            $hasNextPage = data_get($page, 'has_after') === true;
-            if (! $hasNextPage || $nextCursor === null || $nextCursor === $cursor) {
-                break;
-            }
-            $cursor = $nextCursor;
-        } while (true);
 
-        $latest = IncomingInvoiceEvent::query()->where('incoming_invoice_id', $incoming->id)
-            ->orderByDesc('occurred_at')->orderByDesc('id')->first();
-        if ($latest?->status_code !== null) {
-            $incoming->update(['status' => $latest->status_code, 'synchronized_at' => now()]);
-        }
+            $latest = IncomingInvoiceEvent::query()->where('incoming_invoice_id', $incoming->id)
+                ->orderByDesc('occurred_at')->orderByDesc('id')->first();
+            $incoming->update([
+                'status' => $latest?->status_code ?? $incoming->status,
+                'synchronized_at' => now(),
+            ]);
 
-        return $stored;
+            return $stored;
+        });
+
     }
 
     /** @return array{client_id: string, client_secret: string} */
