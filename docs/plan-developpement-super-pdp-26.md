@@ -47,3 +47,21 @@ commit effectivement déployé.
 
 Les tests automatisés prouvent seulement les comportements qu'ils exécutent ;
 ils ne prouvent ni conformité réglementaire ni acceptation par Super PDP.
+
+## Avancement du premier garde-fou de conservation
+
+Le recalcul des lignes de transaction et de paiement préserve désormais une
+ligne portant un état autre qu'un brouillon, un identifiant distant, une date
+de soumission ou d'accusé, une erreur ou une preuve d'aperçu. Une ligne sans
+ces éléments reste recalculable ; le recalcul d'une ligne protégée renvoie la
+ligne conservée, sans appliquer les nouvelles valeurs. Une transaction et un
+verrou sur la ligne existante protègent les recalculs concurrents ; la
+contrainte d'unicité reste le dernier garde-fou lors de créations simultanées.
+
+Limites : il n'y a pas encore d'historique de versions ni de signal explicite
+à l'utilisateur si les données sources ont changé. L'action d'aperçu elle-même
+peut encore remplacer un aperçu précédent : sa version et sa concurrence sont
+à traiter dans un lot distinct. Les tests SQLite en mémoire couvrent les
+recalculs séquentiels, pas les verrouillages concurrents de MariaDB ni un
+véritable retour de plateforme. Aucune ligne déjà existante n'est modifiée par
+ce développement tant qu'il n'est pas déployé et exécuté.

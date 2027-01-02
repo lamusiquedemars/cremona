@@ -6,6 +6,7 @@ use App\Models\ElectronicReport;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\OrganizationIntegration;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 
 class ElectronicReportingManager
@@ -19,7 +20,7 @@ class ElectronicReportingManager
 
         $missing = $scope === 'b2b_international' ? app(B2BInternationalReportingValidator::class)->missing($invoice) : [];
 
-        return ElectronicReport::query()->updateOrCreate(
+        return $this->storeDraft(
             ['source_type' => Invoice::class, 'source_id' => $invoice->id, 'kind' => 'transaction'],
             [
                 'invoice_id' => $invoice->id,
@@ -53,7 +54,7 @@ class ElectronicReportingManager
         $draft = app(ElectronicReportingPaymentDraftFactory::class)->make($payment, $invoice);
         $missing = app(ElectronicReportingPaymentReview::class)->missingRequirements($draft['invoice_event_id']);
 
-        return ElectronicReport::query()->updateOrCreate(
+        return $this->storeDraft(
             ['source_type' => InvoicePayment::class, 'source_id' => $payment->id, 'kind' => 'payment'],
             [
                 'invoice_id' => $invoice->id,
@@ -80,6 +81,40 @@ class ElectronicReportingManager
                 'last_error' => null,
             ],
         );
+    }
+
+    /**
+     * Recalculations may update an untouched draft, never evidence or a state
+     * that has entered a remote workflow. An existing row is locked so two
+     * recalculations cannot concurrently overwrite one another.
+     *
+     * @param  array<string, mixed>  $identity
+     * @param  array<string, mixed>  $values
+     */
+    private function storeDraft(array $identity, array $values): ElectronicReport
+    {
+        return DB::transaction(function () use ($identity, $values): ElectronicReport {
+            $report = ElectronicReport::query()->where($identity)->lockForUpdate()->first();
+
+            if ($report === null) {
+                return ElectronicReport::query()->create(array_merge($identity, $values));
+            }
+
+            $hasEvidence = $report->remote_id !== null
+                || $report->submitted_at !== null
+                || $report->acknowledged_at !== null
+                || $report->last_error !== null
+                || data_get($report->payload, 'super_pdp_preview') !== null
+                || data_get($report->payload, 'previewed_at') !== null;
+
+            if ($hasEvidence || ! in_array($report->status, ['pending_review', 'needs_completion'], true)) {
+                return $report;
+            }
+
+            $report->update($values);
+
+            return $report;
+        }, 3);
     }
 
     /** @return array<string, mixed> */

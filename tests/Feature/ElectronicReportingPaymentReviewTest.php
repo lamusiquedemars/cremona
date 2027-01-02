@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Organization;
 use App\Services\ElectronicReportingManager;
@@ -32,6 +33,10 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             $table->decimal('tax_amount');
             $table->string('currency');
             $table->json('recipient_snapshot')->nullable();
+            $table->date('issued_on')->nullable();
+            $table->date('supply_on')->nullable();
+            $table->string('kind')->nullable();
+            $table->json('issuer_snapshot')->nullable();
         });
         Schema::create('invoice_transmissions', function (Blueprint $table): void {
             $table->id();
@@ -65,6 +70,38 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             $this->assertSame(123, $report->payload['payment_draft']['invoice_event_id']);
             $this->assertStringContainsString('qualification fiscale', $report->payload['missing_requirements'][0]);
             $this->assertNull($report->submitted_at);
+
+            // An untouched draft can be refreshed without creating a duplicate.
+            DB::table('invoice_payments')->where('id', 1)->update(['amount' => 60]);
+            $refreshed = app(ElectronicReportingManager::class)->queuePayment($payment->fresh());
+            $this->assertSame($report->id, $refreshed->id);
+            $this->assertSame('60.00', $refreshed->amount);
+
+            // Each piece of evidence independently prevents destructive refresh.
+            foreach ([
+                ['status' => 'previewed', 'payload' => ['super_pdp_preview' => ['batch' => 'test']]],
+                ['status' => 'pending_review', 'remote_id' => 'remote-test'],
+                ['status' => 'pending_review', 'submitted_at' => '2027-01-02 12:00:00'],
+                ['status' => 'pending_review', 'acknowledged_at' => '2027-01-02 12:00:00'],
+                ['status' => 'pending_review', 'last_error' => 'Résultat inconnu'],
+                ['status' => 'submission_unknown'],
+            ] as $evidence) {
+                $base = ['status' => 'needs_completion', 'payload' => ['marker' => 'preserve'], 'remote_id' => null, 'submitted_at' => null, 'acknowledged_at' => null, 'last_error' => null];
+                $report->forceFill(array_merge($base, $evidence))->save();
+                $before = $report->fresh()->getAttributes();
+                app(ElectronicReportingManager::class)->queuePayment($payment->fresh());
+                $this->assertSame($before, $report->fresh()->getAttributes());
+            }
+
+            // The same preservation rule applies to transaction reports.
+            $invoice = Invoice::query()->findOrFail(1);
+            $invoice->issued_on = '2027-01-02';
+            $transaction = app(ElectronicReportingManager::class)->queueInvoice($invoice);
+            $transaction->forceFill(['status' => 'acknowledged', 'remote_id' => 'transaction-test', 'acknowledged_at' => '2027-01-02 12:00:00'])->save();
+            $before = $transaction->fresh()->getAttributes();
+            app(ElectronicReportingManager::class)->queueInvoice($invoice);
+            $this->assertSame($before, $transaction->fresh()->getAttributes());
+            $this->assertSame(2, DB::table('electronic_reports')->count());
         });
     }
 }
