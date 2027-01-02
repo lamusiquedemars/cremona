@@ -6,6 +6,7 @@ use App\Filament\Concerns\UsesOrganizationPresentation;
 use App\Filament\Resources\ElectronicReports\Pages\ListElectronicReports;
 use App\Filament\Resources\ElectronicReports\Pages\ViewElectronicReport;
 use App\Models\ElectronicReport;
+use App\Services\ElectronicReportingQualificationRecorder;
 use App\Services\ElectronicReportingSourceCheck;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
@@ -66,6 +67,30 @@ class ElectronicReportResource extends Resource
                 TextEntry::make('last_error')->label('Erreur')->placeholder('—'),
             ]),
             Section::make('Données conservées')->columnSpanFull()->schema([
+                TextEntry::make('qualification_summary')->label('Dernière qualification déclarée')
+                    ->state(function (ElectronicReport $record): string {
+                        $qualification = $record->qualifications()->first();
+                        if ($qualification === null) {
+                            return 'Aucune qualification renseignée.';
+                        }
+
+                        return implode(' · ', [
+                            ElectronicReportingQualificationRecorder::NATURES[$qualification->operation_nature] ?? 'Non reconnu',
+                            ElectronicReportingQualificationRecorder::RECIPIENTS[$qualification->recipient_tax_status] ?? 'Non reconnu',
+                            ElectronicReportingQualificationRecorder::EXIGIBILITY[$qualification->vat_exigibility] ?? 'Non reconnu',
+                            'enregistrée le '.$qualification->created_at->format('d/m/Y à H:i'),
+                            'à vérifier fiscalement',
+                        ]);
+                    }),
+                TextEntry::make('qualification_history')->label('Historique des qualifications déclarées')
+                    ->state(fn (ElectronicReport $record): array => $record->qualifications()->get()->map(fn ($qualification): string => implode(' · ', [
+                        $qualification->created_at->format('d/m/Y à H:i'),
+                        'utilisateur #'.$qualification->recorded_by_user_id,
+                        ElectronicReportingQualificationRecorder::NATURES[$qualification->operation_nature] ?? 'Non reconnu',
+                        ElectronicReportingQualificationRecorder::RECIPIENTS[$qualification->recipient_tax_status] ?? 'Non reconnu',
+                        ElectronicReportingQualificationRecorder::EXIGIBILITY[$qualification->vat_exigibility] ?? 'Non reconnu',
+                    ]))->all())
+                    ->listWithLineBreaks()->placeholder('Aucune qualification renseignée.')->columnSpanFull(),
                 TextEntry::make('source_check')->label('Contrôle des données source')
                     ->state(fn (ElectronicReport $record): string => app(ElectronicReportingSourceCheck::class)->message($record)),
                 TextEntry::make('payload')->label('Instantané source')->formatStateUsing(fn (array $state): string => json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?: '—')->fontFamily('mono')->columnSpanFull(),

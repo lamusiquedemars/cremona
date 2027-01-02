@@ -84,6 +84,16 @@ périmètre B2C ou international de provisoire. L'aperçu depuis un nouveau
 brouillon est indisponible jusqu'à la conception d'un parcours de qualification
 validé ; il n'existe pas encore d'action permettant de lever ce blocage.
 
+Un formulaire permet désormais aux personnes autorisées à gérer la facturation
+de déclarer la nature de l'opération, le statut TVA du destinataire et
+l'exigibilité, avec une option « à déterminer » pour chaque réponse. Chaque
+saisie crée une entrée datée et attribuée à son auteur ; les précédentes sont
+conservées et visibles sur la fiche. Ces déclarations n'établissent aucune
+obligation fiscale, ne modifient pas l'instantané du rapport et ne lèvent pas
+le blocage : la validation de la règle et le parcours de décision restent à
+concevoir. Une nouvelle table est nécessaire ; sa migration n'a pas été
+exécutée en production et sa recette MariaDB reste à faire.
+
 Cette mesure ne change pas la sélection actuelle des opérations : notamment,
 le code ne prépare pas de ligne de paiement pour une facture classée B2B
 France. Il faut vérifier séparément les obligations de paiement et statuts pour

@@ -3,8 +3,11 @@
 namespace App\Filament\Resources\ElectronicReports\Pages;
 
 use App\Filament\Resources\ElectronicReports\ElectronicReportResource;
+use App\Models\User;
 use App\Services\ElectronicReportingManager;
+use App\Services\ElectronicReportingQualificationRecorder;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
@@ -24,6 +27,22 @@ class ViewElectronicReport extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('recordQualification')
+                ->label('Renseigner la qualification')
+                ->authorize(fn (): bool => ElectronicReportResource::canEdit($this->record))
+                ->modalDescription('Ces informations sont déclaratives et conservées dans un historique. Elles ne valident pas la règle fiscale et ne transmettent aucune donnée.')
+                ->schema([
+                    Select::make('operation_nature')->label('Nature de l’opération')->options(ElectronicReportingQualificationRecorder::NATURES)->required(),
+                    Select::make('recipient_tax_status')->label('Statut TVA du destinataire')->options(ElectronicReportingQualificationRecorder::RECIPIENTS)->required(),
+                    Select::make('vat_exigibility')->label('Exigibilité de la TVA')->options(ElectronicReportingQualificationRecorder::EXIGIBILITY)->required(),
+                ])
+                ->action(function (array $data, ElectronicReportingQualificationRecorder $recorder): void {
+                    $actor = auth()->user();
+                    abort_unless($actor instanceof User, 403);
+                    $recorder->record($this->record, $actor, $data);
+                    $this->record->refresh();
+                    Notification::make()->title('Qualification enregistrée')->body('La vérification fiscale reste nécessaire.')->success()->send();
+                }),
             Action::make('previewInSuperPdp')
                 ->label('Prévisualiser dans Super PDP')
                 ->icon(Heroicon::OutlinedEye)
