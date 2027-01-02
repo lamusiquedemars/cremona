@@ -36,3 +36,17 @@ dû égal au total TTC. La génération est refusée si son solde courant diffè
 du total, y compris après paiement partiel ou total. Ce blocage conservatoire
 n’établit pas le traitement fiscal des acomptes et peut empêcher des opérations
 légitimes jusqu’à la correction du ticket #6.
+
+## Confrontation en lecture seule à la facture Atelier
+
+La facture existante de l’organisation Atelier Ivo Incidit est émise et payée.
+Son solde courant diffère du total TTC : le mapping qui utilisait ce solde sans
+montant déjà payé produirait une incohérence avec BR-CO-16. Il s’agit d’un
+contrôle des données et du mapping, pas d’une régénération ou d’une validation
+du document réel. Aucun montant ni détail du client n’est reproduit ici.
+
+La base locale actuellement configurée pour Cremona contient Contempo et ne
+contient pas l’organisation Atelier. Une reprise visible dans l’application
+doit préserver cette base et ses documents, tenir compte des identifiants et
+dépendances, et exclure les identifiants d’intégration de production. Aucune
+copie n’a été effectuée pendant cet inventaire en lecture seule.
