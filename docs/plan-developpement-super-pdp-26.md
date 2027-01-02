@@ -1,0 +1,49 @@
+# Plan de développement — conformité Super PDP (#26)
+
+État au 2 janvier 2027. Ce chantier vise une solution compatible connectée à
+une plateforme agréée, sans revendiquer une immatriculation de Cremona.
+Référence de travail provisoire : `999ea5270f26b0d284493cf7fb88c8b495ec40fc`.
+Cette base préserve le correctif PDF et diverge de `main` et de la branche
+pilote ; son intégration ultérieure reste à résoudre. Aucune hypothèse sur le
+commit effectivement déployé.
+
+## Ordre et critères de passage
+
+1. **Preuves et sécurité des brouillons.** Tenir la matrice ci-dessous ; éviter
+   de qualifier un paiement comme prêt sur la seule présence d'un événement.
+   Les brouillons créés ou recalculés restent à compléter tant que la règle
+   fiscale n'est pas modélisée. Les lignes déjà enregistrées ne sont pas migrées.
+2. **Contrat fiscal et fournisseur.** Obtenir l'OpenAPI versionnée et confirmer
+   les flux B2C, transactions, paiements, événements, corrections et garanties
+   de déduplication et reprise. Faire valider les règles d'exigibilité et les
+   cas hors champ ; aucune création de flux externe sur une hypothèse.
+3. **Qualification.** Modéliser l'opération, le statut fiscal du client, le
+   territoire, les catégories TVA, l'exigibilité et les dates. Bloquer les cas
+   incomplets, distinguer non requis de non déterminé et garder une trace de la
+   décision. Tester biens, services, mixte, France, international, B2C,
+   franchise, hors champ, acompte et avoir.
+4. **Cycle et rapprochement.** Après confirmation du contrat : brouillons,
+   lots, retours, rejets, corrections, preuves immuables, doublons et reprises
+   après réponse incertaine ; réutiliser les mécanismes de transmission et de
+   réception existants. Séparer états locaux et accusés réglementaires.
+5. **Montants (#6).** Définir les montants CII/PDF attendus avec la règle et le
+   contrat, tester paiements avant et après génération, acomptes et avoirs ;
+   corriger uniquement les écarts démontrés.
+6. **Recette et mise en service.** Tester exclusivement en sandbox avec données
+   fictives, sauvegarder les preuves anonymisées et leur version ; vérifier
+   isolation, idempotence, conservation, export et réversibilité. Documenter
+   les limites. Aucun déploiement ou test sur une facture réelle dans ce lot.
+
+## Matrice initiale de preuves
+
+| Exigence / responsable pressenti | Source | Existant / test | Preuve et écart | Suite |
+| --- | --- | --- | --- | --- |
+| Déterminer si un encaissement est déclarable — produit et validation fiscale | [BOFiP paiement](https://bofip.impots.gouv.fr/bofip/13901-PGP.html/identifiant%3DBOI-TVA-DECLA-20-30-60-20260930) | `queuePayment` produit un brouillon ; test unitaire du garde-fou | Un événement n'établit pas l'exigibilité ; qualification absente | Modèle fiscal et validation ; aucune conclusion automatique pour une facture réelle |
+| B2C et international — produit/fiscaliste | [DGFiP](https://www.impots.gouv.fr/professionnel/je-decouvre-la-facturation-electronique) | `scope` utilise entreprise et pays | Classification insuffisante ; pas de recette complète | Qualifier statut, lieu, nature et exonération |
+| API et doublons — intégration/Super PDP | [OpenAPI](https://www.superpdp.tech/openapi/) ; revue historique dans `facturation-super-pdp.md` | Aperçu et brouillons ; version historique `1.36.0.beta` | Version actuelle et contrat complet non vérifiés ; pas d'accusé de bout en bout | Obtenir spécification et confirmations ; tests sandbox fictifs |
+| Émission et réception — intégration | Code à `999ea527` | Garde-fous, réconciliation, pagination, synchroniseur entrant | Fonctions présentes ; cycle, reprise et isolation restent à prouver | Auditer et recetter sans reconstruire |
+| Montants — #6, produit/fiscaliste | EN 16931 et contrat à préciser | `amount_due_for_payment` provient du solde courant | Écart potentiel, non démontré | Définir règle et tester PDF/CII selon chronologie |
+| Conservation et réversibilité — intégration/fournisseur | Contrat à obtenir | Conservation privée d'originaux entrants | Exhaustivité et engagements non établis | Vérifier export, durée, intégrité et restauration |
+
+Les tests automatisés prouvent seulement les comportements qu'ils exécutent ;
+ils ne prouvent ni conformité réglementaire ni acceptation par Super PDP.

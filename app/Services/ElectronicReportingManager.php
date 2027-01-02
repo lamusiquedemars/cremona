@@ -51,14 +51,14 @@ class ElectronicReportingManager
         }
 
         $draft = app(ElectronicReportingPaymentDraftFactory::class)->make($payment, $invoice);
-        $requiresEvent = $draft['invoice_event_id'] === null;
+        $missing = app(ElectronicReportingPaymentReview::class)->missingRequirements($draft['invoice_event_id']);
 
         return ElectronicReport::query()->updateOrCreate(
             ['source_type' => InvoicePayment::class, 'source_id' => $payment->id, 'kind' => 'payment'],
             [
                 'invoice_id' => $invoice->id,
                 'scope' => $scope,
-                'status' => $requiresEvent ? 'needs_completion' : 'pending_review',
+                'status' => $missing === [] ? 'pending_review' : 'needs_completion',
                 'occurred_on' => $payment->paid_on,
                 'amount' => $payment->amount,
                 'currency' => $invoice->currency,
@@ -69,7 +69,7 @@ class ElectronicReportingManager
                     'payment_reference' => $payment->reference,
                     'recipient' => $invoice->recipient_snapshot,
                     'payment_draft' => $draft,
-                    'missing_requirements' => $requiresEvent ? ['événement Super PDP de la facture'] : [],
+                    'missing_requirements' => $missing,
                     'submission_strategy' => $scope === 'b2c'
                         ? 'requires_super_pdp_invoice_event'
                         : 'manual_b2bint_after_contract_review',
