@@ -15,6 +15,12 @@ class En16931InvoiceFactory
             throw new LogicException('Émettez la facture avant de générer son document électronique.');
         }
 
+        // The current balance can reflect payments after issue. Without an
+        // issue-time prepayment snapshot, it cannot safely represent BT-115.
+        if ($this->decimal((float) $invoice->balance_amount) !== $this->decimal((float) $invoice->total_amount)) {
+            throw new LogicException('Le solde a changé depuis l’émission : les montants de la facture électronique doivent être vérifiés avant génération.');
+        }
+
         $issuer = $invoice->issuer_snapshot ?? [];
         $recipient = $invoice->recipient_snapshot ?? [];
         $this->requireAddress($issuer, 'émetteur');

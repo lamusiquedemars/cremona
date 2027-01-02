@@ -42,7 +42,7 @@ commit effectivement déployé.
 | B2C et international — produit/fiscaliste | [DGFiP](https://www.impots.gouv.fr/professionnel/je-decouvre-la-facturation-electronique) | `scope` utilise entreprise et pays | Classification insuffisante ; pas de recette complète | Qualifier statut, lieu, nature et exonération |
 | API et doublons — intégration/Super PDP | [OpenAPI](https://www.superpdp.tech/openapi/) ; revue historique dans `facturation-super-pdp.md` | Aperçu et brouillons ; version historique `1.36.0.beta` | Version actuelle et contrat complet non vérifiés ; pas d'accusé de bout en bout | Obtenir spécification et confirmations ; tests sandbox fictifs |
 | Émission et réception — intégration | Code à `999ea527` | Garde-fous, réconciliation, pagination, synchroniseur entrant | Fonctions présentes ; cycle, reprise et isolation restent à prouver | Auditer et recetter sans reconstruire |
-| Montants — #6, produit/fiscaliste | EN 16931 et contrat à préciser | `amount_due_for_payment` provient du solde courant | Écart potentiel, non démontré | Définir règle et tester PDF/CII selon chronologie |
+| Montants — #6, produit/fiscaliste | EN 16931 et contrat à préciser | Solde courant différent du TTC : génération bloquée | Garde-fou testé, traitement complet des paiements et acomptes à définir | Définir règle et tester PDF/CII selon chronologie |
 | Conservation et réversibilité — intégration/fournisseur | Contrat à obtenir | Conservation privée d'originaux entrants | Exhaustivité et engagements non établis | Vérifier export, durée, intégrité et restauration |
 
 Les tests automatisés prouvent seulement les comportements qu'ils exécutent ;
@@ -148,9 +148,10 @@ comportements du fournisseur restent à recetter.
 La formule BR-CO-16 impose une cohérence entre total TTC, montant déjà payé,
 arrondi et montant dû. Le mapping actuel ne fournit ni montant déjà payé ni
 arrondi, mais prend le solde courant comme montant dû. Si ce solde a diminué,
-le document préparé peut donc être incohérent. Le ticket #6 doit confirmer la
-chronologie et le traitement des acomptes avant correction, sans modifier une
-facture ou preuve déjà émise.
+le document préparé peut donc être incohérent. La génération est désormais bloquée si le solde courant diffère du total TTC :
+c’est un garde-fou, pas le traitement complet des paiements. Le ticket #6 doit
+confirmer la chronologie et les acomptes, sans modifier une facture ou preuve
+déjà émise.
 
 ## Conservation des retours de lots
 

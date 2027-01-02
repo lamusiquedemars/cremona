@@ -22,3 +22,17 @@ Aucun accusé fiscal, réception par un destinataire ou rapprochement de bout
 en bout n’a été établi. La qualification des opérations, le contrôle des
 doublons et la conservation de preuves corrélées restent à recetter. Aucun
 envoi de facture réelle ni modification de production n’a été effectué.
+
+## Factures reçues et montants
+
+La lecture complète de la liste des factures reçues a été exécutée en lecture
+seule après confirmation de `env=sandbox` : elle a réussi et la liste était
+vide. Aucun téléchargement d’original ni événement entrant réel n’a donc pu
+être vérifié. Les tests simulés couvrent reprise depuis le début, pagination
+incomplète et limites ; ils ne remplacent pas une recette avec base de données.
+
+Sur des modèles fictifs en mémoire, une facture impayée conserve un montant
+dû égal au total TTC. La génération est refusée si son solde courant diffère
+du total, y compris après paiement partiel ou total. Ce blocage conservatoire
+n’établit pas le traitement fiscal des acomptes et peut empêcher des opérations
+légitimes jusqu’à la correction du ticket #6.
