@@ -18,7 +18,7 @@ class ElectronicReportingManager
             return null;
         }
 
-        $missing = $scope === 'b2b_international' ? app(B2BInternationalReportingValidator::class)->missing($invoice) : [];
+        $missing = app(ElectronicReportingTransactionReview::class)->missingRequirements($invoice, $scope);
 
         return $this->storeDraft(
             ['source_type' => Invoice::class, 'source_id' => $invoice->id, 'kind' => 'transaction'],

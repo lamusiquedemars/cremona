@@ -108,6 +108,8 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             DB::table('invoices')->where('id', 1)->update(['issued_on' => '2027-01-02']);
             $invoice = Invoice::query()->findOrFail(1);
             $transaction = app(ElectronicReportingManager::class)->queueInvoice($invoice);
+            $this->assertSame('needs_completion', $transaction->status);
+            $this->assertStringContainsString('qualification fiscale', $transaction->payload['missing_requirements'][0]);
             $transaction->forceFill(['status' => 'acknowledged', 'remote_id' => 'transaction-test', 'acknowledged_at' => '2027-01-02 12:00:00'])->save();
             $before = $transaction->fresh()->getAttributes();
             app(ElectronicReportingManager::class)->queueInvoice($invoice);

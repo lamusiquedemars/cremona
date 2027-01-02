@@ -73,3 +73,26 @@ couvrent les recalculs séquentiels et des changements simulés pendant l'appel,
 pas les verrouillages concurrents de MariaDB ni un véritable retour de
 plateforme. Aucune ligne déjà existante n'est modifiée par ce développement
 tant qu'il n'est pas déployé et exécuté.
+
+## Qualification initiale des transactions
+
+Les nouveaux brouillons de transaction restent eux aussi « à compléter » :
+une fiche client ou un identifiant étranger ne démontrent ni le statut fiscal
+du client ni la nature et le périmètre de l'opération. Les contrôles existants
+sur les identifiants internationaux restent affichés. L'interface qualifie le
+périmètre B2C ou international de provisoire. L'aperçu depuis un nouveau
+brouillon est indisponible jusqu'à la conception d'un parcours de qualification
+validé ; il n'existe pas encore d'action permettant de lever ce blocage.
+
+Cette mesure ne change pas la sélection actuelle des opérations : notamment,
+le code ne prépare pas de ligne de paiement pour une facture classée B2B
+France. Il faut vérifier séparément les obligations de paiement et statuts pour
+ces factures, sans déduire qu'aucune donnée n'est due. Les lignes historiques
+ne sont ni modifiées ni automatiquement requalifiées.
+
+La [DGFiP](https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/fiches_reforme/fiche-e-invoicing.pdf)
+indique notamment la catégorie de l'opération (biens, services ou mixte). Les
+extraits indexés de l'[OpenAPI Super PDP](https://www.superpdp.tech/openapi/)
+mentionnent des règles de paiement liées notamment aux factures de services et
+à l'option pour les débits ; la version complète et les exceptions restent à
+vérifier avec le fournisseur. Ces extraits ne constituent pas une recette.

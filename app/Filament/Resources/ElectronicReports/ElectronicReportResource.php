@@ -45,7 +45,7 @@ class ElectronicReportResource extends Resource
             Section::make('Opération préparée')->columnSpan(2)->columns(2)->schema([
                 TextEntry::make('invoice.reference')->label('Facture')->placeholder('—'),
                 TextEntry::make('kind')->label('Nature')->formatStateUsing(fn (string $state): string => $state === 'payment' ? 'Encaissement' : 'Transaction'),
-                TextEntry::make('scope')->label('Périmètre')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C' : 'B2B international'),
+                TextEntry::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C à confirmer' : 'B2B international à confirmer'),
                 TextEntry::make('occurred_on')->label('Date')->date('d/m/Y'),
                 TextEntry::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
                 TextEntry::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
@@ -78,7 +78,7 @@ class ElectronicReportResource extends Resource
         return $table->defaultSort('occurred_on', 'desc')->columns([
             TextColumn::make('invoice.reference')->label('Facture')->searchable()->sortable()->placeholder('—'),
             TextColumn::make('kind')->label('Nature')->formatStateUsing(fn (string $state): string => $state === 'payment' ? 'Encaissement' : 'Transaction'),
-            TextColumn::make('scope')->label('Périmètre')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C' : 'B2B international'),
+            TextColumn::make('scope')->label('Périmètre provisoire')->badge()->formatStateUsing(fn (string $state): string => $state === 'b2c' ? 'B2C à confirmer' : 'B2B international à confirmer'),
             TextColumn::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
             TextColumn::make('occurred_on')->label('Date')->date('d/m/Y')->sortable(),
             TextColumn::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
