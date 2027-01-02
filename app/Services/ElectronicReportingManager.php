@@ -120,7 +120,9 @@ class ElectronicReportingManager
     /** @return array<string, mixed> */
     public function preview(ElectronicReport $report): array
     {
-        if (! in_array($report->status, ['pending_review', 'previewed'], true)) {
+        $report = ElectronicReport::query()->findOrFail($report->getKey());
+        if (! in_array($report->status, ['pending_review', 'previewed'], true)
+            || $report->remote_id !== null || $report->submitted_at !== null || $report->acknowledged_at !== null || $report->last_error !== null) {
             throw new LogicException('Cette opération ne peut plus être prévisualisée dans son état actuel.');
         }
         $integration = OrganizationIntegration::withoutGlobalScopes()
@@ -131,19 +133,54 @@ class ElectronicReportingManager
             throw new LogicException('Connectez Super PDP en production avant de prévisualiser l’e-reporting.');
         }
 
+        $snapshot = $this->previewInput($report);
         $preview = app(SuperPdpClient::class)->ereportingPreview(
             $credentials['client_id'],
             $credentials['client_secret'],
             $report->occurred_on->toDateString(),
             $report->kind,
         );
-        $report->update([
-            'status' => 'previewed',
-            'payload' => array_merge($report->payload, ['super_pdp_preview' => $preview, 'previewed_at' => now()->toIso8601String()]),
-            'last_error' => null,
-        ]);
+        DB::transaction(function () use ($report, $preview, $snapshot): void {
+            $current = ElectronicReport::query()->whereKey($report->getKey())->lockForUpdate()->firstOrFail();
+            if (! in_array($current->status, ['pending_review', 'previewed'], true)
+                || $current->remote_id !== null || $current->submitted_at !== null || $current->acknowledged_at !== null
+                || $current->last_error !== null || $this->previewInput($current) !== $snapshot) {
+                throw new LogicException('Les données ou l’état ont changé pendant la consultation ; l’aperçu n’a pas été enregistré.');
+            }
+
+            $payload = $current->payload ?? [];
+            $history = $payload['preview_history'] ?? [];
+            if (! is_array($history) || ! array_is_list($history)) {
+                throw new LogicException('Historique des aperçus invalide : vérification nécessaire avant une nouvelle consultation.');
+            }
+            if (array_key_exists('super_pdp_preview', $payload)) {
+                $previous = ['previewed_at' => $payload['previewed_at'] ?? null, 'preview' => $payload['super_pdp_preview']];
+                if ($history === [] || end($history) !== $previous) {
+                    $history[] = $previous;
+                }
+            }
+            $at = now()->toIso8601String();
+            $history[] = ['previewed_at' => $at, 'preview' => $preview];
+            $current->update(['status' => 'previewed', 'payload' => array_merge($payload, [
+                'super_pdp_preview' => $preview, 'previewed_at' => $at, 'preview_history' => $history,
+            ])]);
+        }, 3);
 
         return $preview;
+    }
+
+    /** @return array<string, mixed> */
+    private function previewInput(ElectronicReport $report): array
+    {
+        $payload = $report->payload ?? [];
+        unset($payload['super_pdp_preview'], $payload['previewed_at'], $payload['preview_history']);
+
+        return [
+            'source_type' => $report->source_type, 'source_id' => $report->source_id,
+            'invoice_id' => $report->invoice_id, 'kind' => $report->kind, 'scope' => $report->scope,
+            'occurred_on' => $report->occurred_on?->toDateString(), 'amount' => $report->amount,
+            'currency' => $report->currency, 'payload' => $payload,
+        ];
     }
 
     private function scope(Invoice $invoice): ?string

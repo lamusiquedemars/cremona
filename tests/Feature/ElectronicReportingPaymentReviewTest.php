@@ -6,8 +6,11 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Organization;
 use App\Services\ElectronicReportingManager;
+use App\Services\ElectronicReportingSourceCheck;
+use App\Services\SuperPdpClient;
 use App\Tenancy\OrganizationContext;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -54,6 +57,14 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             $table->string('method');
             $table->string('reference')->nullable();
         });
+        Schema::create('organization_integrations', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('organization_id');
+            $table->string('provider');
+            $table->string('name');
+            $table->string('status');
+            $table->text('credentials');
+        });
         (require database_path('migrations/2026_10_31_180000_create_electronic_reports_table.php'))->up();
 
         DB::table('invoices')->insert(['id' => 1, 'organization_id' => 1, 'company_id' => null, 'reference' => 'TEST-1', 'public_id' => 'test-1', 'total_amount' => 120, 'subtotal_amount' => 100, 'tax_amount' => 20, 'currency' => 'EUR']);
@@ -94,14 +105,68 @@ class ElectronicReportingPaymentReviewTest extends TestCase
             }
 
             // The same preservation rule applies to transaction reports.
+            DB::table('invoices')->where('id', 1)->update(['issued_on' => '2027-01-02']);
             $invoice = Invoice::query()->findOrFail(1);
-            $invoice->issued_on = '2027-01-02';
             $transaction = app(ElectronicReportingManager::class)->queueInvoice($invoice);
             $transaction->forceFill(['status' => 'acknowledged', 'remote_id' => 'transaction-test', 'acknowledged_at' => '2027-01-02 12:00:00'])->save();
             $before = $transaction->fresh()->getAttributes();
             app(ElectronicReportingManager::class)->queueInvoice($invoice);
             $this->assertSame($before, $transaction->fresh()->getAttributes());
             $this->assertSame(2, DB::table('electronic_reports')->count());
+            $this->assertStringContainsString('Aucun changement', app(ElectronicReportingSourceCheck::class)->message($transaction->fresh()));
+            DB::table('invoices')->where('id', 1)->update(['tax_amount' => 19]);
+            $this->assertStringContainsString('ont changé', app(ElectronicReportingSourceCheck::class)->message($transaction->fresh()));
+
+            // A changed source is visible, without changing the saved evidence.
+            $check = app(ElectronicReportingSourceCheck::class);
+            $report->forceFill(['status' => 'needs_completion', 'payload' => $refreshed->payload, 'amount' => 60])->save();
+            $this->assertStringContainsString('Aucun changement', $check->message($report->fresh()));
+            DB::table('invoice_payments')->where('id', 1)->update(['amount' => 30]);
+            $this->assertStringContainsString('ont changé', $check->message($report->fresh()));
+            DB::table('invoice_payments')->where('id', 1)->delete();
+            $this->assertStringContainsString('impossible', $check->message($report->fresh()));
+
+            DB::table('organization_integrations')->insert(['organization_id' => 1, 'provider' => 'super_pdp', 'name' => 'production', 'status' => 'active', 'credentials' => Crypt::encryptString(json_encode(['client_id' => 'fake', 'client_secret' => 'fake']))]);
+            $transaction->forceFill(['status' => 'previewed', 'remote_id' => null, 'acknowledged_at' => null, 'payload' => ['super_pdp_preview' => ['sequence' => 1], 'previewed_at' => '2027-01-02T10:00:00+00:00']])->save();
+            $client = \Mockery::mock(SuperPdpClient::class);
+            $client->shouldReceive('ereportingPreview')->once()->andReturn(['sequence' => 2]);
+            app()->instance(SuperPdpClient::class, $client);
+            app(ElectronicReportingManager::class)->preview($transaction);
+            $payload = $transaction->fresh()->payload;
+            $this->assertSame([1, 2], array_column(array_column($payload['preview_history'], 'preview'), 'sequence'));
+            $this->assertSame(2, $payload['super_pdp_preview']['sequence']);
+
+            $client = \Mockery::mock(SuperPdpClient::class);
+            $client->shouldReceive('ereportingPreview')->once()->andReturnUsing(function () use ($transaction): array {
+                $transaction->fresh()->forceFill(['amount' => 80])->save();
+
+                return ['sequence' => 3];
+            });
+            app()->instance(SuperPdpClient::class, $client);
+            try {
+                app(ElectronicReportingManager::class)->preview($transaction);
+                $this->fail('A changed report must reject the stale preview.');
+            } catch (\LogicException $exception) {
+                $this->assertStringContainsString('ont changé', $exception->getMessage());
+            }
+            $this->assertSame($payload, $transaction->fresh()->payload);
+
+            // A status change during the remote read must never be overwritten.
+            $client = \Mockery::mock(SuperPdpClient::class);
+            $client->shouldReceive('ereportingPreview')->once()->andReturnUsing(function () use ($transaction): array {
+                $transaction->fresh()->forceFill(['status' => 'acknowledged', 'remote_id' => 'remote-preserved'])->save();
+
+                return ['sequence' => 3];
+            });
+            app()->instance(SuperPdpClient::class, $client);
+            try {
+                app(ElectronicReportingManager::class)->preview($transaction);
+                $this->fail('A changed remote status must be preserved.');
+            } catch (\LogicException $exception) {
+                $this->assertStringContainsString('ont changé', $exception->getMessage());
+            }
+            $this->assertSame('remote-preserved', $transaction->fresh()->remote_id);
+            $this->assertSame($payload, $transaction->fresh()->payload);
         });
     }
 }

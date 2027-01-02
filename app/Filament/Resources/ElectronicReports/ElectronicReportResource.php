@@ -6,6 +6,7 @@ use App\Filament\Concerns\UsesOrganizationPresentation;
 use App\Filament\Resources\ElectronicReports\Pages\ListElectronicReports;
 use App\Filament\Resources\ElectronicReports\Pages\ViewElectronicReport;
 use App\Models\ElectronicReport;
+use App\Services\ElectronicReportingSourceCheck;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
@@ -48,15 +49,15 @@ class ElectronicReportResource extends Resource
                 TextEntry::make('occurred_on')->label('Date')->date('d/m/Y'),
                 TextEntry::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
                 TextEntry::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
-                    'pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu contrôlé', default => $state,
+                    'pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu enregistré', default => $state,
                 }),
                 TextEntry::make('payload.missing_requirements')->label('Éléments à compléter')->formatStateUsing(fn (?array $state): string => filled($state) ? implode(', ', $state) : '—'),
             ]),
             Section::make('Transmission')->columnSpan(1)->schema([
                 TextEntry::make('remote_id')->label('Identifiant Super PDP')->placeholder('Non transmis'),
                 TextEntry::make('payload.submission_strategy')->label('Mode de transmission')->formatStateUsing(fn (?string $state): string => match ($state) {
-                    'automatic_from_super_pdp_invoice' => 'Automatique après la facture Super PDP',
-                    'requires_super_pdp_invoice_event' => 'Après événement de facture Super PDP',
+                    'automatic_from_super_pdp_invoice' => 'Alimentation depuis la facture : à confirmer avec Super PDP',
+                    'requires_super_pdp_invoice_event' => 'Événement de facture requis par le brouillon : à confirmer',
                     'manual_b2bint_after_contract_review' => 'Manuel après revue du contrat',
                     default => 'À qualifier',
                 }),
@@ -65,6 +66,8 @@ class ElectronicReportResource extends Resource
                 TextEntry::make('last_error')->label('Erreur')->placeholder('—'),
             ]),
             Section::make('Données conservées')->columnSpanFull()->schema([
+                TextEntry::make('source_check')->label('Contrôle des données source')
+                    ->state(fn (ElectronicReport $record): string => app(ElectronicReportingSourceCheck::class)->message($record)),
                 TextEntry::make('payload')->label('Instantané source')->formatStateUsing(fn (array $state): string => json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?: '—')->fontFamily('mono')->columnSpanFull(),
             ]),
         ]);
@@ -79,10 +82,10 @@ class ElectronicReportResource extends Resource
             TextColumn::make('amount')->label('Montant')->money(fn (ElectronicReport $record): string => $record->currency),
             TextColumn::make('occurred_on')->label('Date')->date('d/m/Y')->sortable(),
             TextColumn::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
-                'pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu contrôlé', default => $state,
+                'pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu enregistré', default => $state,
             }),
         ])->filters([
-            SelectFilter::make('status')->options(['pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu contrôlé', 'submitted' => 'Transmise', 'acknowledged' => 'Accusée', 'rejected' => 'Rejetée']),
+            SelectFilter::make('status')->options(['pending_review' => 'À contrôler', 'needs_completion' => 'À compléter', 'previewed' => 'Aperçu enregistré', 'submitted' => 'Transmise', 'acknowledged' => 'Accusée', 'rejected' => 'Rejetée']),
             SelectFilter::make('scope')->options(['b2c' => 'B2C', 'b2b_international' => 'B2B international']),
         ])->recordActions([ViewAction::make()])
             ->recordUrl(fn (ElectronicReport $record): string => self::getUrl('view', ['record' => $record]));

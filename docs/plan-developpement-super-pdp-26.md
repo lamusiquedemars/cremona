@@ -58,10 +58,18 @@ ligne conservée, sans appliquer les nouvelles valeurs. Une transaction et un
 verrou sur la ligne existante protègent les recalculs concurrents ; la
 contrainte d'unicité reste le dernier garde-fou lors de créations simultanées.
 
-Limites : il n'y a pas encore d'historique de versions ni de signal explicite
-à l'utilisateur si les données sources ont changé. L'action d'aperçu elle-même
-peut encore remplacer un aperçu précédent : sa version et sa concurrence sont
-à traiter dans un lot distinct. Les tests SQLite en mémoire couvrent les
-recalculs séquentiels, pas les verrouillages concurrents de MariaDB ni un
-véritable retour de plateforme. Aucune ligne déjà existante n'est modifiée par
-ce développement tant qu'il n'est pas déployé et exécuté.
+Les nouveaux aperçus sont ajoutés à un historique dans l'instantané, y compris
+l'aperçu historique lors du premier nouvel enregistrement. Après l'appel, un
+verrou protège l'ajout et un contrôle refuse d'écraser un état ou des données
+modifiés pendant la consultation. La fiche signale les changements détectés
+sur certains champs source : montant, date, méthode et référence de paiement ;
+montants, dates, devise, identité et TVA pour les transactions. Une source
+absente ou un ancien instantané incomplet est signalé comme non vérifiable.
+Ce contrôle ne compare pas l'ensemble des lignes ou règles fiscales.
+
+Limites : il n'y a pas encore de versionnement complet des données source ni de
+contrôle exhaustif de toutes les modifications. Les tests SQLite en mémoire
+couvrent les recalculs séquentiels et des changements simulés pendant l'appel,
+pas les verrouillages concurrents de MariaDB ni un véritable retour de
+plateforme. Aucune ligne déjà existante n'est modifiée par ce développement
+tant qu'il n'est pas déployé et exécuté.
